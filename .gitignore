@@ -1,0 +1,7 @@
+shaders/*.spv
+*.png
+vcpkg-configuration.json
+.cache/
+.vscode/
+build/
+vcpkg_installed/

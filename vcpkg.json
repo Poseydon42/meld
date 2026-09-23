@@ -1,0 +1,10 @@
+{
+  "dependencies": [
+    "glfw3",
+    "glm",
+    "imgui",
+    "stb",
+    "vulkan-headers",
+    "vulkan-memory-allocator-hpp"
+  ]
+}
