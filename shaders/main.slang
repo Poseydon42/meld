@@ -49,40 +49,39 @@ StructuredBuffer<Primitive> g_Primitives;
 [vk::binding(3, 0)]
 StructuredBuffer<Material, ScalarDataLayout> g_Materials;
 
-float distanceToPrimitive(Primitive* primitive, float3 point) {
+float distanceToPrimitive(uint primitiveIndex, float3 point) {
+    Primitive primitive = g_Primitives[primitiveIndex];
     return length(point - primitive.center) - primitive.radius;
 }
 
-float3 normalAt(Primitive* primitive, float3 point) {
+float3 normalAt(uint primitiveIndex, float3 point) {
     const float epsilon = 0.001;
     float3 normal = float3(
-        distanceToPrimitive(primitive, point + float3(epsilon, 0.0, 0.0)) - distanceToPrimitive(primitive, point - float3(epsilon, 0.0, 0.0)),
-        distanceToPrimitive(primitive, point + float3(0.0, epsilon, 0.0)) - distanceToPrimitive(primitive, point - float3(0.0, epsilon, 0.0)),
-        distanceToPrimitive(primitive, point + float3(0.0, 0.0, epsilon)) - distanceToPrimitive(primitive, point - float3(0.0, 0.0, epsilon)));
+        distanceToPrimitive(primitiveIndex, point + float3(epsilon, 0.0, 0.0)) - distanceToPrimitive(primitiveIndex, point - float3(epsilon, 0.0, 0.0)),
+        distanceToPrimitive(primitiveIndex, point + float3(0.0, epsilon, 0.0)) - distanceToPrimitive(primitiveIndex, point - float3(0.0, epsilon, 0.0)),
+        distanceToPrimitive(primitiveIndex, point + float3(0.0, 0.0, epsilon)) - distanceToPrimitive(primitiveIndex, point - float3(0.0, 0.0, epsilon)));
     return normalize(normal);
 }
 
-void rayMarch(float3 rayOrigin, float3 rayDirection, out float3 hitPosition, out Primitive* hitPrimitive, out uint hitMaterialIndex) {
+void rayMarch(float3 rayOrigin, float3 rayDirection, out float3 hitPosition, out uint hitPrimitiveIndex) {
     float3 currentPos = rayOrigin;
     float travelledDistance = 0.0;
     uint numSteps = 0;
     while (travelledDistance < 1000000.0 && numSteps < 32768) {
         float minDistance = 1.0 / 0.0;
-        Primitive* minDistancePrimitive;
+        uint minDistancePrimitiveIndex;
         for (uint idx = 0; idx < g_Scene.numPrimitives; idx++) {
-            Primitive* primitive = &g_Primitives[idx];
-            float distance = distanceToPrimitive(primitive, currentPos);
+            float distance = distanceToPrimitive(idx, currentPos);
             distance = abs(distance);
             if (distance < minDistance) {
                 minDistance = distance;
-                minDistancePrimitive = &g_Primitives[idx];
+                minDistancePrimitiveIndex = idx;
             }
         }
 
         if (minDistance < 0.0001 && travelledDistance > 0.0001) {
             hitPosition = currentPos;
-            hitPrimitive = minDistancePrimitive;
-            hitMaterialIndex = minDistancePrimitive.materialIndex;
+            hitPrimitiveIndex = minDistancePrimitiveIndex;
             return;
         }
 
@@ -91,8 +90,7 @@ void rayMarch(float3 rayOrigin, float3 rayDirection, out float3 hitPosition, out
         numSteps++;
     }
     hitPosition = currentPos;
-    hitPrimitive = nullptr;
-    hitMaterialIndex = g_Scene.backgroundMaterialIndex;
+    hitPrimitiveIndex = -1;
 }
 
 float3 linearToSrgb(float3 linear) {
@@ -137,10 +135,7 @@ void main(uint3 threadId: SV_DispatchThreadID) {
     float3 cameraForward = normalize(camera.direction);
     float3 cameraRight = normalize(cross(cameraForward, camera.up));
     float3 cameraUp = normalize(cross(cameraRight, cameraForward));
-    float3 pixelPosition = camera.position + 
-        cameraForward * camera.focalLength + 
-        normalizedCoord.x * width * cameraRight + 
-        normalizedCoord.y * height * cameraUp;
+    float3 pixelPosition = camera.position + cameraForward * camera.focalLength + normalizedCoord.x * width * cameraRight + normalizedCoord.y * height * cameraUp;
 
     float3 rayOrigin = camera.position;
     float3 rayDirection = normalize(pixelPosition - rayOrigin);
@@ -148,17 +143,17 @@ void main(uint3 threadId: SV_DispatchThreadID) {
     float3 attenuation = 1.0;
     for (uint bounceIdx = 0; bounceIdx <= g_Scene.maxBounces; bounceIdx++) {
         float3 hitPosition;
-        Primitive* hitPrimitive;
-        uint hitMaterialIndex;
-        rayMarch(rayOrigin, rayDirection, hitPosition, hitPrimitive, hitMaterialIndex);
+        uint hitPrimitiveIndex;
+        rayMarch(rayOrigin, rayDirection, hitPosition, hitPrimitiveIndex);
 
-        Material material = g_Materials[hitMaterialIndex];
+        uint materialIndex = hitPrimitiveIndex == -1 ? g_Scene.backgroundMaterialIndex : g_Primitives[hitPrimitiveIndex].materialIndex;
+        Material material = g_Materials[materialIndex];
         color += attenuation * material.emission;
-
-        if (hitPrimitive == nullptr)
+        
+        if (hitPrimitiveIndex == -1)
             break;
 
-        float3 normal = normalAt(hitPrimitive, hitPosition);
+        float3 normal = normalAt(hitPrimitiveIndex, hitPosition);
         bool hitFromFront = dot(rayDirection, normal) < 0.0;
 
         bool rayAbsorbed = false;
@@ -178,7 +173,7 @@ void main(uint3 threadId: SV_DispatchThreadID) {
         case MaterialType::Dielectric:
             float refractionIndex = hitFromFront ? (1.0 / material.refractionIndex) : material.refractionIndex;
             float3 adjustedNormal = hitFromFront ? normal : -normal;
-            
+
             float cosTheta = dot(-rayDirection, adjustedNormal);
             float sinTheta = sqrt(1.0 - cosTheta * cosTheta);
             if (refractionIndex * sinTheta > 1.0 || reflectance(cosTheta, refractionIndex) > rng.uniform(0.0, 1.0))

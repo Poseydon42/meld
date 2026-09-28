@@ -15,6 +15,7 @@ find_package(stb REQUIRED)
 
 set(SOURCES
     src/main.cpp
+    src/vulkan/vulkan_context.cpp
 )
 
 add_executable(raytracer ${SOURCES})
