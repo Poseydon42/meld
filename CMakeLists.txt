@@ -12,12 +12,14 @@ find_package(imgui CONFIG REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
 find_package(stb REQUIRED)
+find_package(unofficial-spirv-reflect CONFIG REQUIRED)
 
 set(SOURCES
     src/main.cpp
+    src/vulkan/compute_job.cpp
     src/vulkan/vulkan_context.cpp
 )
 
 add_executable(raytracer ${SOURCES})
-target_link_libraries(raytracer PRIVATE Vulkan::Vulkan unofficial::VulkanMemoryAllocator-Hpp::VulkanMemoryAllocator-Hpp imgui::imgui glfw glm::glm)
-target_include_directories(raytracer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/include ${Stb_INCLUDE_DIR})
+target_link_libraries(raytracer PRIVATE Vulkan::Vulkan unofficial::VulkanMemoryAllocator-Hpp::VulkanMemoryAllocator-Hpp imgui::imgui glfw glm::glm unofficial::spirv-reflect::spirv-reflect)
+target_include_directories(raytracer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/third_party/include ${Stb_INCLUDE_DIR})

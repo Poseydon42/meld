@@ -67,7 +67,7 @@ VulkanContext::VulkanContext(bool connectToRenderDoc)
         VK_MAKE_VERSION(0, 1, 0),
         "Raytracer Engine",
         VK_MAKE_VERSION(0, 1, 0),
-        g_VulkanVersion);
+        g_vulkanVersion);
 
     std::array<const char* const, 1> enabledInstanceLayers = {
         "VK_LAYER_KHRONOS_validation",
@@ -109,6 +109,16 @@ VulkanContext::VulkanContext(bool connectToRenderDoc)
             .setPhysicalDevice(physicalDevice)
             .setDevice(*m_device)
             .setPVulkanFunctions(&vmaFunctions));
+
+    std::array<vk::DescriptorPoolSize, 5> descriptorPoolSizes = {
+        vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage, g_maxDescriptorsPerType),
+        vk::DescriptorPoolSize(vk::DescriptorType::eUniformBuffer, g_maxDescriptorsPerType),
+        vk::DescriptorPoolSize(vk::DescriptorType::eStorageBuffer, g_maxDescriptorsPerType),
+        vk::DescriptorPoolSize(vk::DescriptorType::eCombinedImageSampler, g_maxDescriptorsPerType),
+        vk::DescriptorPoolSize(vk::DescriptorType::eSampler, g_maxDescriptorsPerType),
+    };
+    m_descriptorPool = m_device->createDescriptorPoolUnique(
+        vk::DescriptorPoolCreateInfo(vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet, g_maxDescriptorSets, descriptorPoolSizes));
 }
 
 VulkanContext::~VulkanContext() {
@@ -116,11 +126,14 @@ VulkanContext::~VulkanContext() {
         m_renderdocApi->EndFrameCapture(NULL, NULL);
 }
 
+vk::UniqueDescriptorSet VulkanContext::allocateDescriptorSet(vk::DescriptorSetLayout layout) {
+    return std::move(m_device->allocateDescriptorSetsUnique(vk::DescriptorSetAllocateInfo(*m_descriptorPool, layout)).front());
+}
+
 vk::CommandBuffer VulkanContext::allocateCommandBuffer() {
     return m_device->allocateCommandBuffers(vk::CommandBufferAllocateInfo(*m_computeCommandPool, vk::CommandBufferLevel::ePrimary, 1)).front();
 }
 
 void VulkanContext::submitCommandBuffer(vk::CommandBuffer commandBuffer, vk::Fence signalFence) {
-    std::array<vk::CommandBuffer, 1> commandBuffers = { commandBuffer };
-    m_computeQueue.submit(vk::SubmitInfo({ }, { }, commandBuffers, { }), signalFence);
+    m_computeQueue.submit(vk::SubmitInfo(0, nullptr, nullptr, 1, &commandBuffer), signalFence);
 }

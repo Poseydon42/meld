@@ -3,6 +3,7 @@
     "glfw3",
     "glm",
     "imgui",
+    "spirv-reflect",
     "stb",
     "vulkan-headers",
     "vulkan-memory-allocator-hpp"
