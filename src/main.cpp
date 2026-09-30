@@ -7,45 +7,11 @@
 #include <random>
 #include <stb_image_write.h>
 
-#include "vulkan/vulkan_context.h"
+#include "interop/material.slang"
+#include "interop/primitive.slang"
+#include "interop/scene.slang"
 #include "vulkan/compute_job.h"
-
-struct Camera {
-    glm::vec3 position;
-    glm::vec3 direction;
-    glm::vec3 up;
-    float verticalFov;
-    float focalLength;
-};
-
-struct Scene {
-    Camera camera;
-    uint32_t backgroundMaterialIndex;
-    uint32_t samplePerPixel;
-    uint32_t maxBounces;
-    uint32_t numPrimitives;
-};
-
-struct Primitive {
-    glm::vec3 center;
-    float radius;
-    uint32_t materialIndex;
-    uint32_t padding[3];
-};
-
-enum class MaterialType : uint32_t {
-    Lambertian = 0,
-    Metal = 1,
-    Dielectric = 2,
-};
-
-struct Material {
-    glm::vec3 albedo;
-    glm::vec3 emission;
-    float fuzziness;
-    float refractionIndex;
-    MaterialType type;
-};
+#include "vulkan/vulkan_context.h"
 
 constexpr auto g_OutputImageFormat = vk::Format::eR8G8B8A8Unorm;
 constexpr auto g_OutputImageExtent = vk::Extent3D(1920, 1080, 1);
@@ -96,7 +62,7 @@ int main() {
     };
     scene->numPrimitives = 1 + 7 * 7;
     scene->maxBounces = g_MaxBounces;
-    scene->samplePerPixel = g_SamplesPerPixel;
+    scene->samplesPerPixel = g_SamplesPerPixel;
     scene->backgroundMaterialIndex = g_MaxMaterialsCount - 1;
     allocator.unmapMemory(*sceneBuffer.second);
 

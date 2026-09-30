@@ -22,4 +22,4 @@ set(SOURCES
 
 add_executable(raytracer ${SOURCES})
 target_link_libraries(raytracer PRIVATE Vulkan::Vulkan unofficial::VulkanMemoryAllocator-Hpp::VulkanMemoryAllocator-Hpp imgui::imgui glfw glm::glm unofficial::spirv-reflect::spirv-reflect)
-target_include_directories(raytracer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/third_party/include ${Stb_INCLUDE_DIR})
+target_include_directories(raytracer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/third_party/include ${CMAKE_CURRENT_SOURCE_DIR}/shaders ${Stb_INCLUDE_DIR})

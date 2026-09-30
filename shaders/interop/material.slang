@@ -1,0 +1,15 @@
+#include "interop.slang"
+
+enum MaterialType : uint {
+    Lambertian = 0,
+    Metal = 1,
+    Dielectric = 2,
+};
+
+struct Material {
+    float3 albedo;
+    float3 emission;
+    float fuzziness;
+    float refractionIndex;
+    MaterialType type;
+};

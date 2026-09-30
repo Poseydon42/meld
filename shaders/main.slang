@@ -1,41 +1,8 @@
 import random;
 
-struct Camera {
-    float3 position;
-    float3 direction;
-    float3 up;
-    float verticalFov;
-    float focalLength;
-};
-
-struct Scene {
-    Camera camera;
-    uint backgroundMaterialIndex;
-    uint samplesPerPixel;
-    uint maxBounces;
-    uint numPrimitives;
-};
-
-struct Primitive {
-    float3 center;
-    float radius;
-    uint materialIndex;
-    uint padding[3];
-};
-
-enum MaterialType : uint {
-    Lambertian = 0,
-    Metal = 1,
-    Dielectric = 2,
-}
-
-struct Material {
-    float3 albedo;
-    float3 emission;
-    float fuzziness;
-    float refractionIndex;
-    MaterialType type;
-}
+#include "interop/material.slang"
+#include "interop/primitive.slang"
+#include "interop/scene.slang"
 
 [vk::binding(0, 0)]
 RWTexture2D g_Output;
@@ -44,7 +11,7 @@ RWTexture2D g_Output;
 ConstantBuffer<Scene, ScalarDataLayout> g_Scene;
 
 [vk::binding(2, 0)]
-StructuredBuffer<Primitive> g_Primitives;
+StructuredBuffer<Primitive, ScalarDataLayout> g_Primitives;
 
 [vk::binding(3, 0)]
 StructuredBuffer<Material, ScalarDataLayout> g_Materials;
