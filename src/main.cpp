@@ -34,39 +34,8 @@ static void printMetric(std::string_view metric) {
     g_lastTime = std::chrono::high_resolution_clock::now();
 }
 
-int main() {
-    g_lastTime = std::chrono::high_resolution_clock::now();
-
-    auto vulkanContext = VulkanContext(true);
-    auto device = vulkanContext.getDevice();
-    auto allocator = vulkanContext.getAllocator();
-
-    auto outputImage = allocator.createImageUnique(
-        vk::ImageCreateInfo(
-            { }, vk::ImageType::e2D, g_OutputImageFormat,
-            g_OutputImageExtent, 1, 1,
-            vk::SampleCountFlagBits::e1, vk::ImageTiling::eOptimal,
-            vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eTransferSrc),
-        vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuOnly));
-    auto outputImageView = device.createImageViewUnique(vk::ImageViewCreateInfo({ }, *outputImage.first, vk::ImageViewType::e2D, g_OutputImageFormat, { }, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)));
-    auto stagingBuffer = allocator.createBufferUnique(
-        vk::BufferCreateInfo(
-            { }, g_OutputImageExtent.width * g_OutputImageExtent.height * 4, vk::BufferUsageFlagBits::eTransferDst),
-        vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuToCpu));
-
-    auto sceneBuffer = allocator.createBufferUnique(
-        vk::BufferCreateInfo({ }, sizeof(Scene), vk::BufferUsageFlagBits::eUniformBuffer),
-        vma::AllocationCreateInfo({ }, vma::MemoryUsage::eCpuToGpu));
-    auto rayQueueBuffer = allocator.createBufferUnique(
-        vk::BufferCreateInfo({ }, g_RayCount * sizeof(Ray), vk::BufferUsageFlagBits::eStorageBuffer),
-        vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuOnly));
-    auto primitivesBuffer = allocator.createBufferUnique(
-        vk::BufferCreateInfo({ }, g_PrimitivesBufferSize, vk::BufferUsageFlagBits::eStorageBuffer),
-        vma::AllocationCreateInfo({ }, vma::MemoryUsage::eCpuToGpu));
-    auto materialsBuffer = allocator.createBufferUnique(
-        vk::BufferCreateInfo({ }, g_MaterialsBufferSize, vk::BufferUsageFlagBits::eStorageBuffer),
-        vma::AllocationCreateInfo({ }, vma::MemoryUsage::eCpuToGpu));
-    auto* scene = static_cast<Scene*>(allocator.mapMemory(*sceneBuffer.second));
+static void setupScene(vma::Allocator& allocator, vma::Allocation& sceneBuffer, vma::Allocation& primitivesBuffer, vma::Allocation& materialsBuffer) {
+    auto* scene = static_cast<Scene*>(allocator.mapMemory(sceneBuffer));
     scene->camera = {
         .position = glm::vec3(18.0f, 9.0f, 18.0f),
         .direction = -glm::vec3(18.0f, 9.0f, 18.0f),
@@ -79,11 +48,11 @@ int main() {
     scene->maxBounces = g_MaxBounces;
     scene->samplesPerPixel = g_SamplesPerPixel;
     scene->backgroundMaterialIndex = g_MaxMaterialsCount - 1;
-    allocator.unmapMemory(*sceneBuffer.second);
+    allocator.unmapMemory(sceneBuffer);
 
-    std::mt19937 rng(std::random_device { }());
+    std::mt19937 rng(69420);
     std::uniform_real_distribution<float> dist(0.0f, 1.0f);
-    auto* primitives = static_cast<Primitive*>(allocator.mapMemory(*primitivesBuffer.second));
+    auto* primitives = static_cast<Primitive*>(allocator.mapMemory(primitivesBuffer));
     *primitives++ = {
         .center = glm::vec3(0.0f, -1000.5f, 0.0f),
         .radius = 1000.0f,
@@ -103,9 +72,9 @@ int main() {
             };
         }
     }
-    allocator.unmapMemory(*primitivesBuffer.second);
+    allocator.unmapMemory(primitivesBuffer);
 
-    auto* materials = static_cast<Material*>(allocator.mapMemory(*materialsBuffer.second));
+    auto* materials = static_cast<Material*>(allocator.mapMemory(materialsBuffer));
     materials[g_MaxMaterialsCount - 1] = {
         .albedo = glm::vec3(0.0f),
         .emission = glm::vec3(0.5f, 0.7f, 1.0f),
@@ -144,7 +113,42 @@ int main() {
             }
         }
     }
-    allocator.unmapMemory(*materialsBuffer.second);
+    allocator.unmapMemory(materialsBuffer);
+}
+
+int main() {
+    g_lastTime = std::chrono::high_resolution_clock::now();
+
+    auto vulkanContext = VulkanContext(true);
+    auto device = vulkanContext.getDevice();
+    auto allocator = vulkanContext.getAllocator();
+
+    auto outputImage = allocator.createImageUnique(
+        vk::ImageCreateInfo(
+            { }, vk::ImageType::e2D, g_OutputImageFormat,
+            g_OutputImageExtent, 1, 1,
+            vk::SampleCountFlagBits::e1, vk::ImageTiling::eOptimal,
+            vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eTransferSrc),
+        vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuOnly));
+    auto outputImageView = device.createImageViewUnique(vk::ImageViewCreateInfo({ }, *outputImage.first, vk::ImageViewType::e2D, g_OutputImageFormat, { }, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)));
+    auto stagingBuffer = allocator.createBufferUnique(
+        vk::BufferCreateInfo(
+            { }, g_OutputImageExtent.width * g_OutputImageExtent.height * 4, vk::BufferUsageFlagBits::eTransferDst),
+        vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuToCpu));
+
+    auto sceneBuffer = allocator.createBufferUnique(
+        vk::BufferCreateInfo({ }, sizeof(Scene), vk::BufferUsageFlagBits::eUniformBuffer),
+        vma::AllocationCreateInfo({ }, vma::MemoryUsage::eCpuToGpu));
+    auto rayQueueBuffer = allocator.createBufferUnique(
+        vk::BufferCreateInfo({ }, g_RayCount * sizeof(Ray), vk::BufferUsageFlagBits::eStorageBuffer),
+        vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuOnly));
+    auto primitivesBuffer = allocator.createBufferUnique(
+        vk::BufferCreateInfo({ }, g_PrimitivesBufferSize, vk::BufferUsageFlagBits::eStorageBuffer),
+        vma::AllocationCreateInfo({ }, vma::MemoryUsage::eCpuToGpu));
+    auto materialsBuffer = allocator.createBufferUnique(
+        vk::BufferCreateInfo({ }, g_MaterialsBufferSize, vk::BufferUsageFlagBits::eStorageBuffer),
+        vma::AllocationCreateInfo({ }, vma::MemoryUsage::eCpuToGpu));
+    setupScene(allocator, *sceneBuffer.second, *primitivesBuffer.second, *materialsBuffer.second);
 
     auto raygenJob = ComputeJob(vulkanContext, "shaders/raygen.spv");
     std::unordered_map<std::string, ComputeJob::ResourceType> raygenJobResources = {
@@ -213,7 +217,7 @@ int main() {
     auto waitFence = device.createFenceUnique(vk::FenceCreateInfo());
     vulkanContext.submitCommandBuffer(commandBuffer, *waitFence);
     printMetric("Time until submit");
-    
+
     vk::resultCheck(device.waitForFences(*waitFence, true, std::numeric_limits<uint64_t>::max()), "Wait for fence failed");
     printMetric("GPU time");
 
