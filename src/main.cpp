@@ -3,7 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <glm/glm.hpp>
-#include <iostream>
+#include <print>
 #include <random>
 #include <stb_image_write.h>
 
@@ -24,8 +24,18 @@ constexpr auto g_RayCount = g_OutputImageExtent.width * g_OutputImageExtent.heig
 constexpr auto g_SamplesPerPixel = 64;
 constexpr auto g_MaxBounces = 8;
 
+std::chrono::high_resolution_clock::time_point g_lastTime;
+
+static void printMetric(std::string_view metric) {
+    auto end = std::chrono::high_resolution_clock::now();
+    auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - g_lastTime).count();
+    std::println("{}: {} s", metric, duration / 1000.0f);
+
+    g_lastTime = std::chrono::high_resolution_clock::now();
+}
+
 int main() {
-    auto startTime = std::chrono::high_resolution_clock::now();
+    g_lastTime = std::chrono::high_resolution_clock::now();
 
     auto vulkanContext = VulkanContext(true);
     auto device = vulkanContext.getDevice();
@@ -202,14 +212,16 @@ int main() {
 
     auto waitFence = device.createFenceUnique(vk::FenceCreateInfo());
     vulkanContext.submitCommandBuffer(commandBuffer, *waitFence);
+    printMetric("Time until submit");
+    
     vk::resultCheck(device.waitForFences(*waitFence, true, std::numeric_limits<uint64_t>::max()), "Wait for fence failed");
+    printMetric("GPU time");
 
     auto* imageData = allocator.mapMemory(*stagingBuffer.second);
     stbi_write_png("output.png", g_OutputImageExtent.width, g_OutputImageExtent.height, 4, imageData, 4 * g_OutputImageExtent.width);
     allocator.unmapMemory(*stagingBuffer.second);
 
-    auto endTime = std::chrono::high_resolution_clock::now();
-    auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(endTime - startTime).count();
-    std::cout << "Rendering took " << (duration / 1000.0f) << " seconds." << std::endl;
+    printMetric("Image write time");
+
     return 0;
 }
