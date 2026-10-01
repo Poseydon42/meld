@@ -6,6 +6,7 @@ struct Camera {
     float3 up;
     float verticalFov;
     float focalLength;
+    uint2 imageDimensions;
 };
 
 struct Scene {

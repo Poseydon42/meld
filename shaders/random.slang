@@ -8,7 +8,7 @@ public struct RandomNumberGenerator {
     }
 
     [mutating]
-    private uint next() {
+    public uint next() {
         // From https://www.reedbeta.com/blog/hash-functions-for-gpu-rendering/
         uint oldState = m_state;
         m_state = oldState * 747796405u + 2891336453u;

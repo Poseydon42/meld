@@ -18,11 +18,11 @@ static std::unordered_map<std::string, vk::DescriptorSetLayoutBinding> extractBi
     std::unordered_map<std::string, vk::DescriptorSetLayoutBinding> bindings;
     for (const auto* binding : descriptorBindings) {
         bindings[binding->name] = vk::DescriptorSetLayoutBinding(
-                binding->binding,
-                static_cast<vk::DescriptorType>(binding->descriptor_type),
-                1,
-                static_cast<vk::ShaderStageFlagBits>(module.shader_stage),
-                nullptr);
+            binding->binding,
+            static_cast<vk::DescriptorType>(binding->descriptor_type),
+            1,
+            static_cast<vk::ShaderStageFlagBits>(module.shader_stage),
+            nullptr);
     }
     return bindings;
 }
@@ -52,7 +52,7 @@ ComputeJob::ComputeJob(VulkanContext& context, std::string_view shaderFile)
     auto vkDescriptorSetLayout = *m_descriptorSetLayout;
     m_pipelineLayout = m_device.createPipelineLayoutUnique(vk::PipelineLayoutCreateInfo({ }, 1, &vkDescriptorSetLayout));
     m_pipeline = std::move(m_device.createComputePipelinesUnique(
-                                       { }, vk::ComputePipelineCreateInfo({ }, vk::PipelineShaderStageCreateInfo({ }, vk::ShaderStageFlagBits::eCompute, *shaderModule, "main"), *m_pipelineLayout))
+                                       { }, vk::ComputePipelineCreateInfo(vk::PipelineCreateFlagBits::eDispatchBase, vk::PipelineShaderStageCreateInfo({ }, vk::ShaderStageFlagBits::eCompute, *shaderModule, "main"), *m_pipelineLayout))
             .value.front());
 }
 
@@ -98,12 +98,15 @@ void ComputeJob::updateResources(std::unordered_map<std::string, ResourceType> r
     m_device.updateDescriptorSets(writeDescriptorSets, nullptr);
 }
 
-void ComputeJob::dispatch(vk::CommandBuffer commandBuffer, uint32_t threadCountX, uint32_t threadCountY, uint32_t threadCountZ) const {
+void ComputeJob::dispatch(
+    vk::CommandBuffer commandBuffer,
+    uint32_t threadCountX, uint32_t threadCountY, uint32_t threadCountZ,
+    uint32_t baseX, uint32_t baseY, uint32_t baseZ) const {
     uint32_t groupCountX = (threadCountX + m_groupSizeX - 1) / m_groupSizeX;
     uint32_t groupCountY = (threadCountY + m_groupSizeY - 1) / m_groupSizeY;
     uint32_t groupCountZ = (threadCountZ + m_groupSizeZ - 1) / m_groupSizeZ;
 
     commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, *m_pipeline);
     commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, *m_pipelineLayout, 0, *m_descriptorSet, nullptr);
-    commandBuffer.dispatch(groupCountX, groupCountY, groupCountZ);
+    commandBuffer.dispatchBase(baseX, baseY, baseZ, groupCountX, groupCountY, groupCountZ);
 }

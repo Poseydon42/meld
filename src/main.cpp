@@ -9,6 +9,7 @@
 
 #include "interop/material.slang"
 #include "interop/primitive.slang"
+#include "interop/ray.slang"
 #include "interop/scene.slang"
 #include "vulkan/compute_job.h"
 #include "vulkan/vulkan_context.h"
@@ -19,7 +20,7 @@ constexpr auto g_MaxPrimitivesCount = 1024;
 constexpr auto g_PrimitivesBufferSize = g_MaxPrimitivesCount * sizeof(Primitive);
 constexpr auto g_MaxMaterialsCount = 1024;
 constexpr auto g_MaterialsBufferSize = g_MaxMaterialsCount * sizeof(Material);
-constexpr auto g_ShaderLocalGroupSize = 8;
+constexpr auto g_RayCount = g_OutputImageExtent.width * g_OutputImageExtent.height;
 constexpr auto g_SamplesPerPixel = 64;
 constexpr auto g_MaxBounces = 8;
 
@@ -46,6 +47,9 @@ int main() {
     auto sceneBuffer = allocator.createBufferUnique(
         vk::BufferCreateInfo({ }, sizeof(Scene), vk::BufferUsageFlagBits::eUniformBuffer),
         vma::AllocationCreateInfo({ }, vma::MemoryUsage::eCpuToGpu));
+    auto rayQueueBuffer = allocator.createBufferUnique(
+        vk::BufferCreateInfo({ }, g_RayCount * sizeof(Ray), vk::BufferUsageFlagBits::eStorageBuffer),
+        vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuOnly));
     auto primitivesBuffer = allocator.createBufferUnique(
         vk::BufferCreateInfo({ }, g_PrimitivesBufferSize, vk::BufferUsageFlagBits::eStorageBuffer),
         vma::AllocationCreateInfo({ }, vma::MemoryUsage::eCpuToGpu));
@@ -59,6 +63,7 @@ int main() {
         .up = glm::vec3(0.0f, 1.0f, 0.0f),
         .verticalFov = 75.0f,
         .focalLength = 1.0f,
+        .imageDimensions = glm::vec2(g_OutputImageExtent.width, g_OutputImageExtent.height),
     };
     scene->numPrimitives = 1 + 7 * 7;
     scene->maxBounces = g_MaxBounces;
@@ -131,12 +136,20 @@ int main() {
     }
     allocator.unmapMemory(*materialsBuffer.second);
 
+    auto raygenJob = ComputeJob(vulkanContext, "shaders/raygen.spv");
+    std::unordered_map<std::string, ComputeJob::ResourceType> raygenJobResources = {
+        { "g_Scene", *sceneBuffer.first },
+        { "g_Rays", *rayQueueBuffer.first },
+    };
+    raygenJob.updateResources(raygenJobResources);
+
     auto renderJob = ComputeJob(vulkanContext, "shaders/main.spv");
     std::unordered_map<std::string, ComputeJob::ResourceType> renderJobResources = {
         { "g_Output", *outputImageView },
         { "g_Scene", *sceneBuffer.first },
         { "g_Primitives", *primitivesBuffer.first },
         { "g_Materials", *materialsBuffer.first },
+        { "g_Rays", *rayQueueBuffer.first },
     };
     renderJob.updateResources(renderJobResources);
 
@@ -150,7 +163,30 @@ int main() {
             vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral,
             { }, { }, *outputImage.first,
             vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)));
-    renderJob.dispatch(commandBuffer, g_OutputImageExtent.width, g_OutputImageExtent.height, g_SamplesPerPixel);
+
+    for (uint32_t sampleIdx = 0; sampleIdx < g_SamplesPerPixel; sampleIdx++) {
+        if (sampleIdx > 0) {
+            commandBuffer.pipelineBarrier(
+                vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
+                { }, nullptr,
+                vk::BufferMemoryBarrier(
+                    vk::AccessFlagBits::eShaderRead, vk::AccessFlagBits::eShaderWrite,
+                    VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
+                    *rayQueueBuffer.first, 0, VK_WHOLE_SIZE),
+                nullptr);
+        }
+        raygenJob.dispatch(commandBuffer, g_OutputImageExtent.width, g_OutputImageExtent.height, 1, 0, 0, sampleIdx);
+        commandBuffer.pipelineBarrier(
+            vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
+            { }, nullptr,
+            vk::BufferMemoryBarrier(
+                vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
+                VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
+                *rayQueueBuffer.first, 0, VK_WHOLE_SIZE),
+            nullptr);
+        renderJob.dispatch(commandBuffer, g_RayCount, 1, 1);
+    }
+
     commandBuffer.pipelineBarrier(
         vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eTransfer,
         { }, nullptr, nullptr,

@@ -2,6 +2,7 @@ import random;
 
 #include "interop/material.slang"
 #include "interop/primitive.slang"
+#include "interop/ray.slang"
 #include "interop/scene.slang"
 
 [vk::binding(0, 0)]
@@ -15,6 +16,9 @@ StructuredBuffer<Primitive, ScalarDataLayout> g_Primitives;
 
 [vk::binding(3, 0)]
 StructuredBuffer<Material, ScalarDataLayout> g_Materials;
+
+[vk::binding(4, 0)]
+StructuredBuffer<Ray, ScalarDataLayout> g_Rays;
 
 float distanceToPrimitive(uint primitiveIndex, float3 point) {
     Primitive primitive = g_Primitives[primitiveIndex];
@@ -82,36 +86,18 @@ float reflectance(float cosine, float refractionRatio) {
 }
 
 [shader("compute")]
-[numthreads(8, 8, 1)]
+[numthreads(32, 1, 1)]
 void main(uint3 threadId: SV_DispatchThreadID) {
-    uint2 pixelCoord = threadId.xy;
-    uint2 imageSize;
-    g_Output.GetDimensions(imageSize.x, imageSize.y);
-
-    RandomNumberGenerator rng = RandomNumberGenerator(threadId.x + threadId.y * 123456u + threadId.z * 123456789u);
-
-    float2 randomPixelOffset = float2(rng.uniform(-0.5, 0.5), rng.uniform(-0.5, 0.5));
-    var normalizedCoord = (float2(pixelCoord) + float2(0.5) + randomPixelOffset) / float2(imageSize) * 2.0 - 1.0;
-    normalizedCoord.y *= -1.0;
-
-    Camera camera = g_Scene.camera;
-    float aspectRatio = float(imageSize.x) / float(imageSize.y);
-    float height = tan(radians(camera.verticalFov) / 2.0) * camera.focalLength;
-    float width = height * aspectRatio;
-
-    float3 cameraForward = normalize(camera.direction);
-    float3 cameraRight = normalize(cross(cameraForward, camera.up));
-    float3 cameraUp = normalize(cross(cameraRight, cameraForward));
-    float3 pixelPosition = camera.position + cameraForward * camera.focalLength + normalizedCoord.x * width * cameraRight + normalizedCoord.y * height * cameraUp;
-
-    float3 rayOrigin = camera.position;
-    float3 rayDirection = normalize(pixelPosition - rayOrigin);
+    uint rayIndex = threadId.x;
+    
     float3 color = 0.0;
     float3 attenuation = 1.0;
+    Ray ray = g_Rays[rayIndex];
+    RandomNumberGenerator rng = RandomNumberGenerator(ray.randomSeed);
     for (uint bounceIdx = 0; bounceIdx <= g_Scene.maxBounces; bounceIdx++) {
         float3 hitPosition;
         uint hitPrimitiveIndex;
-        rayMarch(rayOrigin, rayDirection, hitPosition, hitPrimitiveIndex);
+        rayMarch(ray.origin, ray.direction, hitPosition, hitPrimitiveIndex);
 
         uint materialIndex = hitPrimitiveIndex == -1 ? g_Scene.backgroundMaterialIndex : g_Primitives[hitPrimitiveIndex].materialIndex;
         Material material = g_Materials[materialIndex];
@@ -121,19 +107,19 @@ void main(uint3 threadId: SV_DispatchThreadID) {
             break;
 
         float3 normal = normalAt(hitPrimitiveIndex, hitPosition);
-        bool hitFromFront = dot(rayDirection, normal) < 0.0;
+        bool hitFromFront = dot(ray.direction, normal) < 0.0;
 
         bool rayAbsorbed = false;
         float3 materialAttenuation = 1.0;
         switch (material.type) {
         case MaterialType::Lambertian:
-            rayDirection = normal + rng.randomInUnitSphere();
+            ray.direction = normal + rng.randomInUnitSphere();
             materialAttenuation = material.albedo;
             break;
         case MaterialType::Metal:
-            rayDirection = reflect(rayDirection, normal);
-            rayDirection += rng.randomInUnitSphere() * material.fuzziness;
-            if (dot(rayDirection, normal) <= 0.0)
+            ray.direction = reflect(ray.direction, normal);
+            ray.direction += rng.randomInUnitSphere() * material.fuzziness;
+            if (dot(ray.direction, normal) <= 0.0)
                 rayAbsorbed = true;
             materialAttenuation = material.albedo;
             break;
@@ -141,12 +127,12 @@ void main(uint3 threadId: SV_DispatchThreadID) {
             float refractionIndex = hitFromFront ? (1.0 / material.refractionIndex) : material.refractionIndex;
             float3 adjustedNormal = hitFromFront ? normal : -normal;
 
-            float cosTheta = dot(-rayDirection, adjustedNormal);
+            float cosTheta = dot(-ray.direction, adjustedNormal);
             float sinTheta = sqrt(1.0 - cosTheta * cosTheta);
             if (refractionIndex * sinTheta > 1.0 || reflectance(cosTheta, refractionIndex) > rng.uniform(0.0, 1.0))
-                rayDirection = reflect(rayDirection, adjustedNormal);
+                ray.direction = reflect(ray.direction, adjustedNormal);
             else
-                rayDirection = refract(rayDirection, adjustedNormal, refractionIndex);
+                ray.direction = refract(ray.direction, adjustedNormal, refractionIndex);
 
             materialAttenuation = 1.0;
             break;
@@ -154,14 +140,14 @@ void main(uint3 threadId: SV_DispatchThreadID) {
 
         if (rayAbsorbed)
             break;
-        rayDirection = normalize(rayDirection);
-        rayOrigin = hitPosition + rayDirection * 0.0001; // Offset the ray origin to avoid immediate self-intersection
+        ray.direction = normalize(ray.direction);
+        ray.origin = hitPosition + ray.direction * 0.0001; // Offset the ray origin to avoid immediate self-intersection
         attenuation *= materialAttenuation;
     }
 
-    float3 existingColor = g_Output[pixelCoord].rgb;
+    float3 existingColor = g_Output[ray.pixelCoordinates].rgb;
     float3 existingLinearColor = srgbToLinear(existingColor);
     float3 newLinearColor = existingLinearColor + color * (1.0 / float(g_Scene.samplesPerPixel));
     float3 gammaCorrectedColor = linearToSrgb(newLinearColor);
-    g_Output[pixelCoord] = float4(gammaCorrectedColor, 1.0);
+    g_Output[ray.pixelCoordinates] = float4(gammaCorrectedColor, 1.0);
 }
