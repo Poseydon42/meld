@@ -1,0 +1,9 @@
+Setup: 
+ - 7x7 grid of objects (seeded with 69420)
+ - 1920x1080p
+ - 64spp
+ - 8 bounces
+
+Baseline (one shader to rule them all): 92 s
+
+Separate raygen: ~120 s
