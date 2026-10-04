@@ -88,13 +88,18 @@ VulkanContext::VulkanContext(bool connectToRenderDoc)
     auto queuePriority = 1.0f;
     auto queueCreateInfo = vk::DeviceQueueCreateInfo({ }, computeQueueFamilyIndex, 1, &queuePriority);
 
+    auto features = vk::PhysicalDeviceFeatures()
+                        .setShaderInt64(true);
     vk::StructureChain<vk::DeviceCreateInfo, vk::PhysicalDeviceVulkan12Features, vk::PhysicalDeviceVulkan13Features> deviceCreateInfo(
         vk::DeviceCreateInfo()
-            .setQueueCreateInfos(queueCreateInfo),
+            .setQueueCreateInfos(queueCreateInfo)
+            .setPEnabledFeatures(&features),
         vk::PhysicalDeviceVulkan12Features()
             .setDescriptorIndexing(true)
             .setBufferDeviceAddress(true)
-            .setScalarBlockLayout(true),
+            .setScalarBlockLayout(true)
+            .setShaderBufferInt64Atomics(true)
+            .setShaderSharedInt64Atomics(true),
         vk::PhysicalDeviceVulkan13Features()
             .setSynchronization2(true));
     m_device = physicalDevice.createDeviceUnique(deviceCreateInfo.get<vk::DeviceCreateInfo>());
@@ -108,7 +113,8 @@ VulkanContext::VulkanContext(bool connectToRenderDoc)
             .setInstance(*m_instance)
             .setPhysicalDevice(physicalDevice)
             .setDevice(*m_device)
-            .setPVulkanFunctions(&vmaFunctions));
+            .setPVulkanFunctions(&vmaFunctions)
+            .setFlags(vma::AllocatorCreateFlagBits::eBufferDeviceAddress));
 
     std::array<vk::DescriptorPoolSize, 5> descriptorPoolSizes = {
         vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage, g_maxDescriptorsPerType),

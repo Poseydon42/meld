@@ -94,10 +94,12 @@ void main(uint3 threadId: SV_DispatchThreadID) {
     float3 attenuation = 1.0;
     Ray ray = g_Rays[rayIndex];
     RandomNumberGenerator rng = RandomNumberGenerator(ray.randomSeed);
+    uint raysTraced = 0;
     for (uint bounceIdx = 0; bounceIdx <= g_Scene.maxBounces; bounceIdx++) {
         float3 hitPosition;
         uint hitPrimitiveIndex;
         rayMarch(ray.origin, ray.direction, hitPosition, hitPrimitiveIndex);
+        raysTraced++;
 
         uint materialIndex = hitPrimitiveIndex == -1 ? g_Scene.backgroundMaterialIndex : g_Primitives[hitPrimitiveIndex].materialIndex;
         Material material = g_Materials[materialIndex];
@@ -150,4 +152,12 @@ void main(uint3 threadId: SV_DispatchThreadID) {
     float3 newLinearColor = existingLinearColor + color * (1.0 / float(g_Scene.samplesPerPixel));
     float3 gammaCorrectedColor = linearToSrgb(newLinearColor);
     g_Output[ray.pixelCoordinates] = float4(gammaCorrectedColor, 1.0);
+
+    uint64_t totalRaysTraced = WaveActiveSum(raysTraced);
+    uint64_t maxRayDepth = WaveActiveMax(raysTraced);
+    if (WaveIsFirstLane()) {
+        InterlockedAdd(g_Scene.metrics.raysTraced, totalRaysTraced);
+        InterlockedAdd(g_Scene.metrics.accumulatedMaxRayDepth, maxRayDepth);
+        InterlockedAdd(g_Scene.metrics.totalWaves, 1);
+    }
 }

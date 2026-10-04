@@ -34,7 +34,10 @@ static void printMetric(std::string_view metric) {
     g_lastTime = std::chrono::high_resolution_clock::now();
 }
 
-static void setupScene(vma::Allocator& allocator, vma::Allocation& sceneBuffer, vma::Allocation& primitivesBuffer, vma::Allocation& materialsBuffer) {
+static void setupScene(
+    vma::Allocator& allocator, vma::Allocation& sceneBuffer,
+    vma::Allocation& primitivesBuffer, vma::Allocation& materialsBuffer,
+    vk::DeviceAddress metricsBufferAddress) {
     auto* scene = static_cast<Scene*>(allocator.mapMemory(sceneBuffer));
     scene->camera = {
         .position = glm::vec3(18.0f, 9.0f, 18.0f),
@@ -48,6 +51,7 @@ static void setupScene(vma::Allocator& allocator, vma::Allocation& sceneBuffer, 
     scene->maxBounces = g_MaxBounces;
     scene->samplesPerPixel = g_SamplesPerPixel;
     scene->backgroundMaterialIndex = g_MaxMaterialsCount - 1;
+    scene->metrics = reinterpret_cast<Metrics*>(metricsBufferAddress);
     allocator.unmapMemory(sceneBuffer);
 
     std::mt19937 rng(69420);
@@ -148,7 +152,11 @@ int main() {
     auto materialsBuffer = allocator.createBufferUnique(
         vk::BufferCreateInfo({ }, g_MaterialsBufferSize, vk::BufferUsageFlagBits::eStorageBuffer),
         vma::AllocationCreateInfo({ }, vma::MemoryUsage::eCpuToGpu));
-    setupScene(allocator, *sceneBuffer.second, *primitivesBuffer.second, *materialsBuffer.second);
+    auto metricsBuffer = allocator.createBufferUnique(
+        vk::BufferCreateInfo({ }, sizeof(Metrics), vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress),
+        vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuToCpu));
+    auto metricsBufferAddress = device.getBufferAddress(vk::BufferDeviceAddressInfo(*metricsBuffer.first));
+    setupScene(allocator, *sceneBuffer.second, *primitivesBuffer.second, *materialsBuffer.second, metricsBufferAddress);
 
     auto raygenJob = ComputeJob(vulkanContext, "shaders/raygen.spv");
     std::unordered_map<std::string, ComputeJob::ResourceType> raygenJobResources = {
@@ -220,6 +228,13 @@ int main() {
 
     vk::resultCheck(device.waitForFences(*waitFence, true, std::numeric_limits<uint64_t>::max()), "Wait for fence failed");
     printMetric("GPU time");
+
+    const auto* metrics = static_cast<const Metrics*>(allocator.mapMemory(*metricsBuffer.second));
+    std::println("Rays traced: {}", metrics->raysTraced);
+    std::println("Total waves: {}", metrics->totalWaves);
+    std::println("Average rays per sample: {:2.2f}", static_cast<float>(metrics->raysTraced) / (g_OutputImageExtent.width * g_OutputImageExtent.height * g_SamplesPerPixel));
+    std::println("Average ray depth at wave termination: {:2.2f}", static_cast<float>(metrics->accumulatedMaxRayDepth) / (metrics->totalWaves));
+    allocator.unmapMemory(*metricsBuffer.second);
 
     auto* imageData = allocator.mapMemory(*stagingBuffer.second);
     stbi_write_png("output.png", g_OutputImageExtent.width, g_OutputImageExtent.height, 4, imageData, 4 * g_OutputImageExtent.width);

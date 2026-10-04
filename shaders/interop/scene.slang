@@ -1,5 +1,7 @@
 #include "interop.slang"
 
+#include "metrics.slang"
+
 struct Camera {
     float3 position;
     float3 direction;
@@ -15,4 +17,5 @@ struct Scene {
     uint samplesPerPixel;
     uint maxBounces;
     uint numPrimitives;
+    Metrics* metrics;
 };
