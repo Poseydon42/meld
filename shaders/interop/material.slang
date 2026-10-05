@@ -4,6 +4,7 @@ enum MaterialType : uint {
     Lambertian = 0,
     Metal = 1,
     Dielectric = 2,
+    SimpleSky = 3,
 };
 
 struct Material {

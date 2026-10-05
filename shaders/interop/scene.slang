@@ -15,7 +15,7 @@ struct Scene {
     Camera camera;
     uint backgroundMaterialIndex;
     uint samplesPerPixel;
-    uint maxBounces;
+    uint maxRayDepth;
     uint numPrimitives;
     Metrics* metrics;
 };

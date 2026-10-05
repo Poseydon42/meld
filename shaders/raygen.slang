@@ -34,5 +34,10 @@ void main(uint3 threadId: SV_DispatchThreadID) {
     float3 rayDirection = normalize(pixelPosition - rayOrigin);
 
     uint rayIndex = pixelCoord.y * imageSize.x + pixelCoord.x;
-    g_Rays[rayIndex] = Ray(rayOrigin, rayDirection, pixelCoord, rng.next());
+    g_Rays[rayIndex] = {
+        rayOrigin, rayDirection,
+        pixelCoord, 0,
+        float3(0.0), float3(1.0),
+        rng.next()
+    };
 }

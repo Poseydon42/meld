@@ -22,7 +22,7 @@ constexpr auto g_MaxMaterialsCount = 1024;
 constexpr auto g_MaterialsBufferSize = g_MaxMaterialsCount * sizeof(Material);
 constexpr auto g_RayCount = g_OutputImageExtent.width * g_OutputImageExtent.height;
 constexpr auto g_SamplesPerPixel = 64;
-constexpr auto g_MaxBounces = 8;
+constexpr auto g_maxRayDepth = 8;
 
 std::chrono::high_resolution_clock::time_point g_lastTime;
 
@@ -48,7 +48,7 @@ static void setupScene(
         .imageDimensions = glm::vec2(g_OutputImageExtent.width, g_OutputImageExtent.height),
     };
     scene->numPrimitives = 1 + 7 * 7;
-    scene->maxBounces = g_MaxBounces;
+    scene->maxRayDepth = g_maxRayDepth;
     scene->samplesPerPixel = g_SamplesPerPixel;
     scene->backgroundMaterialIndex = g_MaxMaterialsCount - 1;
     scene->metrics = reinterpret_cast<Metrics*>(metricsBufferAddress);
@@ -82,7 +82,7 @@ static void setupScene(
     materials[g_MaxMaterialsCount - 1] = {
         .albedo = glm::vec3(0.0f),
         .emission = glm::vec3(0.5f, 0.7f, 1.0f),
-        .type = MaterialType::Lambertian,
+        .type = MaterialType::SimpleSky,
     };
     *materials++ = {
         .albedo = glm::vec3(0.8f, 0.8f, 0.0f),
@@ -132,7 +132,7 @@ int main() {
             { }, vk::ImageType::e2D, g_OutputImageFormat,
             g_OutputImageExtent, 1, 1,
             vk::SampleCountFlagBits::e1, vk::ImageTiling::eOptimal,
-            vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eTransferSrc),
+            vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eTransferDst),
         vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuOnly));
     auto outputImageView = device.createImageViewUnique(vk::ImageViewCreateInfo({ }, *outputImage.first, vk::ImageViewType::e2D, g_OutputImageFormat, { }, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)));
     auto stagingBuffer = allocator.createBufferUnique(
@@ -165,7 +165,7 @@ int main() {
     };
     raygenJob.updateResources(raygenJobResources);
 
-    auto renderJob = ComputeJob(vulkanContext, "shaders/main.spv");
+    auto raycastJob = ComputeJob(vulkanContext, "shaders/raycast.spv");
     std::unordered_map<std::string, ComputeJob::ResourceType> renderJobResources = {
         { "g_Output", *outputImageView },
         { "g_Scene", *sceneBuffer.first },
@@ -173,47 +173,50 @@ int main() {
         { "g_Materials", *materialsBuffer.first },
         { "g_Rays", *rayQueueBuffer.first },
     };
-    renderJob.updateResources(renderJobResources);
+    raycastJob.updateResources(renderJobResources);
 
     auto commandBuffer = vulkanContext.allocateCommandBuffer();
     commandBuffer.begin(vk::CommandBufferBeginInfo());
     commandBuffer.pipelineBarrier(
-        vk::PipelineStageFlagBits::eTopOfPipe, vk::PipelineStageFlagBits::eComputeShader,
+        vk::PipelineStageFlagBits::eTopOfPipe, vk::PipelineStageFlagBits::eTransfer,
         { }, nullptr, nullptr,
         vk::ImageMemoryBarrier(
-            { }, vk::AccessFlagBits::eShaderWrite,
-            vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral,
+            { }, vk::AccessFlagBits::eTransferWrite,
+            vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal,
+            { }, { }, *outputImage.first,
+            vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)));
+    commandBuffer.clearColorImage(
+        *outputImage.first, vk::ImageLayout::eTransferDstOptimal,
+        vk::ClearColorValue(0.0f, 0.0f, 0.0f, 1.0f),
+        vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1));
+    commandBuffer.pipelineBarrier(
+        vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eComputeShader,
+        { }, nullptr, nullptr,
+        vk::ImageMemoryBarrier(
+            vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite,
+            vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eGeneral,
             { }, { }, *outputImage.first,
             vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)));
 
+    auto memoryBarrier = vk::MemoryBarrier2(
+        vk::PipelineStageFlagBits2::eComputeShader,
+        vk::AccessFlagBits2::eShaderWrite,
+        vk::PipelineStageFlagBits2::eComputeShader,
+        vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderWrite);
     for (uint32_t sampleIdx = 0; sampleIdx < g_SamplesPerPixel; sampleIdx++) {
-        if (sampleIdx > 0) {
-            commandBuffer.pipelineBarrier(
-                vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
-                { }, nullptr,
-                vk::BufferMemoryBarrier(
-                    vk::AccessFlagBits::eShaderRead, vk::AccessFlagBits::eShaderWrite,
-                    VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
-                    *rayQueueBuffer.first, 0, VK_WHOLE_SIZE),
-                nullptr);
-        }
+        commandBuffer.pipelineBarrier2(vk::DependencyInfo({ }, 1, &memoryBarrier));
         raygenJob.dispatch(commandBuffer, g_OutputImageExtent.width, g_OutputImageExtent.height, 1, 0, 0, sampleIdx);
-        commandBuffer.pipelineBarrier(
-            vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
-            { }, nullptr,
-            vk::BufferMemoryBarrier(
-                vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
-                *rayQueueBuffer.first, 0, VK_WHOLE_SIZE),
-            nullptr);
-        renderJob.dispatch(commandBuffer, g_RayCount, 1, 1);
+        for (uint32_t rayIdx = 0; rayIdx < g_maxRayDepth; rayIdx++) {
+            commandBuffer.pipelineBarrier2(vk::DependencyInfo({ }, 1, &memoryBarrier));
+            raycastJob.dispatch(commandBuffer, g_RayCount, 1, 1);
+        }
     }
 
     commandBuffer.pipelineBarrier(
         vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eTransfer,
         { }, nullptr, nullptr,
         vk::ImageMemoryBarrier(
-            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eTransferRead,
+            vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eTransferRead,
             vk::ImageLayout::eGeneral, vk::ImageLayout::eTransferSrcOptimal,
             { }, { }, *outputImage.first,
             vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)));
