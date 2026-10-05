@@ -46,6 +46,14 @@ static vk::PhysicalDevice selectSuitableDevice(const vk::Instance& instance) {
 static uint32_t findComputeQueueFamilyIndex(const vk::PhysicalDevice& physicalDevice) {
     auto queueFamilyProperties = physicalDevice.getQueueFamilyProperties();
     for (size_t idx = 0; idx < queueFamilyProperties.size(); ++idx) {
+        if ((queueFamilyProperties[idx].queueFlags & vk::QueueFlagBits::eCompute) &&
+            (queueFamilyProperties[idx].queueFlags & vk::QueueFlagBits::eTransfer) &&
+            !(queueFamilyProperties[idx].queueFlags & vk::QueueFlagBits::eGraphics)) {
+            return static_cast<uint32_t>(idx);
+        }
+    }
+    // Fallback if we can't find a compute+transfer-only queue
+    for (size_t idx = 0; idx < queueFamilyProperties.size(); ++idx) {
         if (queueFamilyProperties[idx].queueFlags & vk::QueueFlagBits::eCompute) {
             return static_cast<uint32_t>(idx);
         }
