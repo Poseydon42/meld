@@ -146,6 +146,9 @@ int main() {
     auto rayQueueBuffer = allocator.createBufferUnique(
         vk::BufferCreateInfo({ }, g_RayCount * sizeof(Ray), vk::BufferUsageFlagBits::eStorageBuffer),
         vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuOnly));
+    auto rayCountInWaveBuffer = allocator.createBufferUnique(
+        vk::BufferCreateInfo({ }, g_maxRayDepth * sizeof(uint32_t), vk::BufferUsageFlagBits::eStorageBuffer),
+        vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuOnly));
     auto primitivesBuffer = allocator.createBufferUnique(
         vk::BufferCreateInfo({ }, g_PrimitivesBufferSize, vk::BufferUsageFlagBits::eStorageBuffer),
         vma::AllocationCreateInfo({ }, vma::MemoryUsage::eCpuToGpu));
@@ -162,6 +165,7 @@ int main() {
     std::unordered_map<std::string, ComputeJob::ResourceType> raygenJobResources = {
         { "g_Scene", *sceneBuffer.first },
         { "g_Rays", *rayQueueBuffer.first },
+        { "g_RayCountInWave", *rayCountInWaveBuffer.first },
     };
     raygenJob.updateResources(raygenJobResources);
 
@@ -172,6 +176,7 @@ int main() {
         { "g_Primitives", *primitivesBuffer.first },
         { "g_Materials", *materialsBuffer.first },
         { "g_Rays", *rayQueueBuffer.first },
+        { "g_RayCountInWave", *rayCountInWaveBuffer.first },
     };
     raycastJob.updateResources(renderJobResources);
 
@@ -208,7 +213,7 @@ int main() {
         raygenJob.dispatch(commandBuffer, g_OutputImageExtent.width, g_OutputImageExtent.height, 1, 0, 0, sampleIdx);
         for (uint32_t rayIdx = 0; rayIdx < g_maxRayDepth; rayIdx++) {
             commandBuffer.pipelineBarrier2(vk::DependencyInfo({ }, 1, &memoryBarrier));
-            raycastJob.dispatch(commandBuffer, g_RayCount, 1, 1);
+            raycastJob.dispatch(commandBuffer, g_RayCount, 1, 1, 0, rayIdx, 0);
         }
     }
 

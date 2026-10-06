@@ -20,6 +20,9 @@ StructuredBuffer<Material, ScalarDataLayout> g_Materials;
 [vk::binding(4, 0)]
 RWStructuredBuffer<Ray, ScalarDataLayout> g_Rays;
 
+[vk::binding(5, 0)]
+RWStructuredBuffer<uint, ScalarDataLayout> g_RayCountInWave;
+
 float distanceToPrimitive(uint primitiveIndex, float3 point) {
     Primitive primitive = g_Primitives[primitiveIndex];
     return length(point - primitive.center) - primitive.radius;
@@ -89,6 +92,9 @@ float reflectance(float cosine, float refractionRatio) {
 [numthreads(128, 1, 1)]
 void main(uint3 threadId: SV_DispatchThreadID) {
     uint rayIndex = threadId.x;
+    uint waveIndex = threadId.y;
+    if (rayIndex >= g_RayCountInWave[waveIndex])
+        return;
 
     Ray ray = g_Rays[rayIndex];
     if (ray.depth > g_Scene.maxRayDepth)
@@ -152,9 +158,17 @@ void main(uint3 threadId: SV_DispatchThreadID) {
         float3 newLinearColor = existingLinearColor + ray.accumulatedColor * (1.0 / float(g_Scene.samplesPerPixel));
         float3 gammaCorrectedColor = linearToSrgb(newLinearColor);
         g_Output[ray.pixelCoordinates] = float4(gammaCorrectedColor, 1.0);
-
-        ray.depth = -1; // Mark the ray as clearly finished
+        return;
     }
 
-    g_Rays[rayIndex] = ray;
+    uint rayOutputIndexBase = 0;
+    uint rayOutputOffsetInBatch = WavePrefixCountBits(!rayEnded);
+    uint raysInCurrentBatch = WaveActiveSum(!rayEnded);
+    if (WaveIsFirstLane()) {
+        InterlockedAdd(g_RayCountInWave[waveIndex + 1], raysInCurrentBatch, rayOutputIndexBase);
+    }
+    rayOutputIndexBase = WaveReadLaneFirst(rayOutputIndexBase);
+    uint rayOutputIndex = rayOutputIndexBase + rayOutputOffsetInBatch;
+
+    g_Rays[rayOutputIndex] = ray;
 }

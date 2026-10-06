@@ -9,6 +9,9 @@ ConstantBuffer<Scene, ScalarDataLayout> g_Scene;
 [vk::binding(1, 0)]
 RWStructuredBuffer<Ray, ScalarDataLayout> g_Rays;
 
+[vk::binding(2, 0)]
+RWStructuredBuffer<uint> g_RayCountInWave;
+
 [shader("compute")]
 [numthreads(16, 8, 1)]
 void main(uint3 threadId: SV_DispatchThreadID) {
@@ -40,4 +43,13 @@ void main(uint3 threadId: SV_DispatchThreadID) {
         float3(0.0), float3(1.0),
         rng.next()
     };
+
+    if (rayIndex == 0) {
+        g_RayCountInWave[0] = imageSize.x * imageSize.y;
+        
+        // Reset the ray count from the previous sample iteration
+        for (uint waveIdx = 1; waveIdx < g_Scene.maxRayDepth; waveIdx++) {
+            g_RayCountInWave[waveIdx] = 0;
+        }
+    }
 }
