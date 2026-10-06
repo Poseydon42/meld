@@ -48,17 +48,11 @@ static uint32_t findComputeQueueFamilyIndex(const vk::PhysicalDevice& physicalDe
     for (size_t idx = 0; idx < queueFamilyProperties.size(); ++idx) {
         if ((queueFamilyProperties[idx].queueFlags & vk::QueueFlagBits::eCompute) &&
             (queueFamilyProperties[idx].queueFlags & vk::QueueFlagBits::eTransfer) &&
-            !(queueFamilyProperties[idx].queueFlags & vk::QueueFlagBits::eGraphics)) {
+            (queueFamilyProperties[idx].queueFlags & vk::QueueFlagBits::eGraphics)) {
             return static_cast<uint32_t>(idx);
         }
     }
-    // Fallback if we can't find a compute+transfer-only queue
-    for (size_t idx = 0; idx < queueFamilyProperties.size(); ++idx) {
-        if (queueFamilyProperties[idx].queueFlags & vk::QueueFlagBits::eCompute) {
-            return static_cast<uint32_t>(idx);
-        }
-    }
-    assert(false && "Unreachable, Vulkan guarantees at least one compute queue per device");
+    assert(false && "Unreachable, Vulkan guarantees at least one graphics/transfer/compute queue per device");
     return 0;
 }
 
