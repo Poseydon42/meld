@@ -86,7 +86,7 @@ float reflectance(float cosine, float refractionRatio) {
 }
 
 [shader("compute")]
-[numthreads(32, 1, 1)]
+[numthreads(128, 1, 1)]
 void main(uint3 threadId: SV_DispatchThreadID) {
     uint rayIndex = threadId.x;
 

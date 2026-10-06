@@ -7,3 +7,5 @@ Setup:
 Baseline (one shader to rule them all): 92 s
 
 Separate raygen: ~120 s
+
+One ray segment per invocation, no compactification: ~180 s

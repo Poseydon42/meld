@@ -10,7 +10,7 @@ ConstantBuffer<Scene, ScalarDataLayout> g_Scene;
 RWStructuredBuffer<Ray, ScalarDataLayout> g_Rays;
 
 [shader("compute")]
-[numthreads(8, 8, 1)]
+[numthreads(16, 8, 1)]
 void main(uint3 threadId: SV_DispatchThreadID) {
     uint2 pixelCoord = threadId.xy;
     uint2 imageSize = g_Scene.camera.imageDimensions;
