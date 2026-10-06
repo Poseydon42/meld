@@ -6,6 +6,7 @@ import random;
 #include "interop/scene.slang"
 
 [vk::binding(0, 0)]
+[format("rgba32f")]
 RWTexture2D g_Output;
 
 [vk::binding(1, 0)]

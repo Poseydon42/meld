@@ -14,7 +14,8 @@
 #include "vulkan/compute_job.h"
 #include "vulkan/vulkan_context.h"
 
-constexpr auto g_OutputImageFormat = vk::Format::eR8G8B8A8Unorm;
+constexpr auto g_renderTargeImageFormat = vk::Format::eR32G32B32A32Sfloat;
+constexpr auto g_outputImageFormat = vk::Format::eR8G8B8A8Unorm;
 constexpr auto g_OutputImageExtent = vk::Extent3D(1920, 1080, 1);
 constexpr auto g_MaxPrimitivesCount = 1024;
 constexpr auto g_PrimitivesBufferSize = g_MaxPrimitivesCount * sizeof(Primitive);
@@ -127,14 +128,20 @@ int main() {
     auto device = vulkanContext.getDevice();
     auto allocator = vulkanContext.getAllocator();
 
-    auto outputImage = allocator.createImageUnique(
+    auto renderTargetImage = allocator.createImageUnique(
         vk::ImageCreateInfo(
-            { }, vk::ImageType::e2D, g_OutputImageFormat,
+            { }, vk::ImageType::e2D, g_renderTargeImageFormat,
             g_OutputImageExtent, 1, 1,
             vk::SampleCountFlagBits::e1, vk::ImageTiling::eOptimal,
             vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eTransferDst),
         vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuOnly));
-    auto outputImageView = device.createImageViewUnique(vk::ImageViewCreateInfo({ }, *outputImage.first, vk::ImageViewType::e2D, g_OutputImageFormat, { }, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)));
+    auto renderTargetImageView = device.createImageViewUnique(vk::ImageViewCreateInfo({ }, *renderTargetImage.first, vk::ImageViewType::e2D, g_renderTargeImageFormat, { }, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)));
+    auto outputImage = allocator.createImageUnique(
+        vk::ImageCreateInfo(
+            { }, vk::ImageType::e2D, g_outputImageFormat,
+            g_OutputImageExtent, 1, 1, vk::SampleCountFlagBits::e1,
+            vk::ImageTiling::eOptimal, vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eTransferDst),
+        vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuOnly));
     auto stagingBuffer = allocator.createBufferUnique(
         vk::BufferCreateInfo(
             { }, g_OutputImageExtent.width * g_OutputImageExtent.height * 4, vk::BufferUsageFlagBits::eTransferDst),
@@ -171,7 +178,7 @@ int main() {
 
     auto raycastJob = ComputeJob(vulkanContext, "shaders/raycast.spv");
     std::unordered_map<std::string, ComputeJob::ResourceType> renderJobResources = {
-        { "g_Output", *outputImageView },
+        { "g_Output", *renderTargetImageView },
         { "g_Scene", *sceneBuffer.first },
         { "g_Primitives", *primitivesBuffer.first },
         { "g_Materials", *materialsBuffer.first },
@@ -188,10 +195,10 @@ int main() {
         vk::ImageMemoryBarrier(
             { }, vk::AccessFlagBits::eTransferWrite,
             vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal,
-            { }, { }, *outputImage.first,
+            { }, { }, *renderTargetImage.first,
             vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)));
     commandBuffer.clearColorImage(
-        *outputImage.first, vk::ImageLayout::eTransferDstOptimal,
+        *renderTargetImage.first, vk::ImageLayout::eTransferDstOptimal,
         vk::ClearColorValue(0.0f, 0.0f, 0.0f, 1.0f),
         vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1));
     commandBuffer.pipelineBarrier(
@@ -200,7 +207,7 @@ int main() {
         vk::ImageMemoryBarrier(
             vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite,
             vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eGeneral,
-            { }, { }, *outputImage.first,
+            { }, { }, *renderTargetImage.first,
             vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)));
 
     auto memoryBarrier = vk::MemoryBarrier2(
@@ -217,12 +224,33 @@ int main() {
         }
     }
 
+    auto renderTargetToTransferSrcBarrier = vk::ImageMemoryBarrier(
+        vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eTransferRead,
+        vk::ImageLayout::eGeneral, vk::ImageLayout::eTransferSrcOptimal,
+        { }, { }, *renderTargetImage.first,
+        vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1));
+    auto outputImageToTransferDstBarrier = vk::ImageMemoryBarrier(
+        { }, vk::AccessFlagBits::eTransferWrite,
+        vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal,
+        { }, { }, *outputImage.first,
+        vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1));
     commandBuffer.pipelineBarrier(
         vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eTransfer,
         { }, nullptr, nullptr,
+        { renderTargetToTransferSrcBarrier, outputImageToTransferDstBarrier });
+    commandBuffer.blitImage(
+        *renderTargetImage.first, vk::ImageLayout::eTransferSrcOptimal,
+        *outputImage.first, vk::ImageLayout::eTransferDstOptimal,
+        vk::ImageBlit(vk::ImageSubresourceLayers(vk::ImageAspectFlagBits::eColor, 0, 0, 1), { vk::Offset3D(0, 0, 0), vk::Offset3D(g_OutputImageExtent.width, g_OutputImageExtent.height, 1) },
+            vk::ImageSubresourceLayers(vk::ImageAspectFlagBits::eColor, 0, 0, 1), { vk::Offset3D(0, 0, 0), vk::Offset3D(g_OutputImageExtent.width, g_OutputImageExtent.height, 1) }),
+        vk::Filter::eNearest);
+
+    commandBuffer.pipelineBarrier(
+        vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eTransfer,
+        { }, nullptr, nullptr,
         vk::ImageMemoryBarrier(
-            vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eTransferRead,
-            vk::ImageLayout::eGeneral, vk::ImageLayout::eTransferSrcOptimal,
+            vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eTransferRead,
+            vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eTransferSrcOptimal,
             { }, { }, *outputImage.first,
             vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)));
     commandBuffer.copyImageToBuffer(
