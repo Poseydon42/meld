@@ -100,6 +100,11 @@ void main(uint3 threadId: SV_DispatchThreadID) {
     Ray ray = g_Rays[rayIndex];
     if (ray.depth > g_Scene.maxRayDepth)
         return;
+
+    uint raysTracedInWave = WaveActiveSum(1);
+    if (WaveIsFirstLane()) {
+        InterlockedAdd(g_Scene.metrics.raysTraced, raysTracedInWave);
+    }
     
     RandomNumberGenerator rng = RandomNumberGenerator(ray.randomSeed);
     

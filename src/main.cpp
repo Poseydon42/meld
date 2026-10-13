@@ -27,12 +27,13 @@ constexpr auto g_maxRayDepth = 8;
 
 std::chrono::high_resolution_clock::time_point g_lastTime;
 
-static void printMetric(std::string_view metric) {
+static float printMetric(std::string_view metric) {
     auto end = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - g_lastTime).count();
     std::println("{}: {} s", metric, duration / 1000.0f);
 
     g_lastTime = std::chrono::high_resolution_clock::now();
+    return duration / 1000.0f;
 }
 
 static void setupScene(
@@ -263,13 +264,11 @@ int main() {
     printMetric("Time until submit");
 
     vk::resultCheck(device.waitForFences(*waitFence, true, std::numeric_limits<uint64_t>::max()), "Wait for fence failed");
-    printMetric("GPU time");
+    auto gpuTime = printMetric("GPU time");
 
     const auto* metrics = static_cast<const Metrics*>(allocator.mapMemory(*metricsBuffer.second));
     std::println("Rays traced: {}", metrics->raysTraced);
-    std::println("Total waves: {}", metrics->totalWaves);
-    std::println("Average rays per sample: {:2.2f}", static_cast<float>(metrics->raysTraced) / (g_OutputImageExtent.width * g_OutputImageExtent.height * g_SamplesPerPixel));
-    std::println("Average ray depth at wave termination: {:2.2f}", static_cast<float>(metrics->accumulatedMaxRayDepth) / (metrics->totalWaves));
+    std::println("Rays/s: {:3.2f}M", static_cast<float>(metrics->raysTraced) / gpuTime / 1'000'000.0f);
     allocator.unmapMemory(*metricsBuffer.second);
 
     auto* imageData = allocator.mapMemory(*stagingBuffer.second);
