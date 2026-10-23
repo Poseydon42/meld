@@ -24,6 +24,8 @@ RWStructuredBuffer<Ray, ScalarDataLayout> g_Rays;
 [vk::binding(5, 0)]
 RWStructuredBuffer<uint, ScalarDataLayout> g_RayCountInWave;
 
+const static float minEpsilon = 0.00001;
+
 float distanceToPrimitive(uint primitiveIndex, float3 point) {
     Primitive primitive = g_Primitives[primitiveIndex];
     return length(point - primitive.center) - primitive.radius;
@@ -38,33 +40,55 @@ float3 normalAt(uint primitiveIndex, float3 point) {
     return normalize(normal);
 }
 
+float sceneSdf(float3 point, out uint minDistancePrimitiveIndex) {
+    float minDistance = 1.0 / 0.0;
+    for (uint idx = 0; idx < g_Scene.numPrimitives; idx++) {
+        float distance = distanceToPrimitive(idx, point);
+        distance = abs(distance);
+        if (distance < minDistance) {
+            minDistance = distance;
+            minDistancePrimitiveIndex = idx;
+        }
+    }
+    InterlockedAdd(g_Scene.metrics.sdfEvaluations, 1);
+    return minDistance;
+}
+
 void rayMarch(float3 rayOrigin, float3 rayDirection, out float3 hitPosition, out uint hitPrimitiveIndex) {
-    float3 currentPos = rayOrigin;
     float travelledDistance = 0.0;
     uint numSteps = 0;
-    while (travelledDistance < 1000000.0 && numSteps < 32768) {
-        float minDistance = 1.0 / 0.0;
+
+    float relaxationFactor = 1.5;
+    float previousMinDistance = 0.0;
+    float previousStepLength = 0.0;
+    while (travelledDistance < 10000.0 && numSteps < 1024) {
         uint minDistancePrimitiveIndex;
-        for (uint idx = 0; idx < g_Scene.numPrimitives; idx++) {
-            float distance = distanceToPrimitive(idx, currentPos);
-            distance = abs(distance);
-            if (distance < minDistance) {
-                minDistance = distance;
-                minDistancePrimitiveIndex = idx;
-            }
+        float minDistance = sceneSdf(rayOrigin + travelledDistance * rayDirection, minDistancePrimitiveIndex);
+
+        bool relaxationFailed = relaxationFactor > 1.0 && previousMinDistance + minDistance < previousStepLength;
+        if (relaxationFailed) {
+            float stepBackDistance = previousStepLength - previousMinDistance;
+
+            previousStepLength -= stepBackDistance;
+            travelledDistance -= stepBackDistance;
+            relaxationFactor = 1.0;
+
+            continue;
         }
 
-        if (minDistance < 0.0001 && travelledDistance > 0.0001) {
-            hitPosition = currentPos;
+        if (minDistance < minEpsilon) {
+            hitPosition = rayOrigin + travelledDistance * rayDirection;
             hitPrimitiveIndex = minDistancePrimitiveIndex;
             return;
         }
 
-        travelledDistance += minDistance;
-        currentPos = rayOrigin + rayDirection * travelledDistance;
+        previousStepLength = minDistance * relaxationFactor;
+        previousMinDistance = minDistance;
+
+        travelledDistance += previousStepLength;
         numSteps++;
     }
-    hitPosition = currentPos;
+    hitPosition = rayOrigin + travelledDistance * rayDirection;
     hitPrimitiveIndex = -1;
 }
 
@@ -148,14 +172,9 @@ void main(uint3 threadId: SV_DispatchThreadID) {
         break;
     }
 
-    ray.origin = hitPosition + ray.direction * 0.0001; // Offset the ray origin to avoid immediate self-intersection
-    ray.direction = normalize(ray.direction);
     ray.depth += 1;
-    
     ray.accumulatedColor += ray.attenuation * material.emission;
     ray.attenuation *= materialAttenuation;
-    
-    ray.randomSeed = rng.next();
 
     bool rayEnded = ray.depth == g_Scene.maxRayDepth || rayAbsorbed;
     if (rayEnded) {
@@ -165,6 +184,11 @@ void main(uint3 threadId: SV_DispatchThreadID) {
         float3 gammaCorrectedColor = linearToSrgb(newLinearColor);
         g_Output[ray.pixelCoordinates] = float4(gammaCorrectedColor, 1.0);
         return;
+    } else {
+        float distanceToSurfaceAtHitPoint = 2 * max(minEpsilon, distanceToPrimitive(hitPrimitiveIndex, hitPosition));
+        ray.origin = hitPosition + ray.direction * distanceToSurfaceAtHitPoint;
+        ray.direction = normalize(ray.direction);
+        ray.randomSeed = rng.next();
     }
 
     uint rayOutputIndexBase = 0;

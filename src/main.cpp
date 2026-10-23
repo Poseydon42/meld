@@ -269,6 +269,8 @@ int main() {
     const auto* metrics = static_cast<const Metrics*>(allocator.mapMemory(*metricsBuffer.second));
     std::println("Rays traced: {}", metrics->raysTraced);
     std::println("Rays/s: {:3.2f}M", static_cast<float>(metrics->raysTraced) / gpuTime / 1'000'000.0f);
+    std::println("SDF evaluations: {}", metrics->sdfEvaluations);
+    std::println("SDF evaluations/ray: {:4.2f}", static_cast<float>(metrics->sdfEvaluations) / metrics->raysTraced);
     allocator.unmapMemory(*metricsBuffer.second);
 
     auto* imageData = allocator.mapMemory(*stagingBuffer.second);
