@@ -113,6 +113,7 @@ float reflectance(float cosine, float refractionRatio) {
     return r0 + (1.0 - r0) * pow(1.0 - cosine, 5.0);
 }
 
+[require(spvGroupNonUniform, spvGroupNonUniformBallot, spvGroupNonUniformArithmetic)]
 [shader("compute")]
 [numthreads(128, 1, 1)]
 void main(uint3 threadId: SV_DispatchThreadID) {
