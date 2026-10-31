@@ -22,8 +22,8 @@ constexpr auto g_PrimitivesBufferSize = g_MaxPrimitivesCount * sizeof(Primitive)
 constexpr auto g_MaxMaterialsCount = 1024;
 constexpr auto g_MaterialsBufferSize = g_MaxMaterialsCount * sizeof(Material);
 constexpr auto g_RayCount = g_OutputImageExtent.width * g_OutputImageExtent.height;
-constexpr auto g_SamplesPerPixel = 64;
-constexpr auto g_maxRayDepth = 8;
+constexpr auto g_SamplesPerPixel = 2048;
+constexpr auto g_maxRayDepth = 32;
 
 std::chrono::high_resolution_clock::time_point g_lastTime;
 

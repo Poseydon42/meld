@@ -24,7 +24,7 @@ RWStructuredBuffer<Ray, ScalarDataLayout> g_Rays;
 [vk::binding(5, 0)]
 RWStructuredBuffer<uint, ScalarDataLayout> g_RayCountInWave;
 
-const static float minEpsilon = 0.00001;
+const static float minEpsilon = 0.0001;
 
 float distanceToPrimitive(uint primitiveIndex, float3 point) {
     Primitive primitive = g_Primitives[primitiveIndex];
@@ -130,20 +130,33 @@ void main(uint3 threadId: SV_DispatchThreadID) {
     if (WaveIsFirstLane()) {
         InterlockedAdd(g_Scene.metrics.raysTraced, raysTracedInWave);
     }
-    
+
     RandomNumberGenerator rng = RandomNumberGenerator(ray.randomSeed);
-    
+
     float3 hitPosition;
     uint hitPrimitiveIndex;
     rayMarch(ray.origin, ray.direction, hitPosition, hitPrimitiveIndex);
 
-    float3 normal = normalAt(hitPrimitiveIndex, hitPosition);
-    bool hitFromFront = dot(ray.direction, normal) < 0.0;
+    float3 normal = 0.0;
+    bool hitFromFront = true;
+    uint materialIndex = g_Scene.backgroundMaterialIndex;
+    if (hitPrimitiveIndex != -1) {
+        normal = normalAt(hitPrimitiveIndex, hitPosition);
+        hitFromFront = dot(ray.direction, normal) < 0.0;
+        materialIndex = g_Primitives[hitPrimitiveIndex].materialIndex;
+        
+        for (uint it = 0; it < 4; it++) {
+            normal = normalAt(hitPrimitiveIndex, hitPosition);
+            hitPosition -= normal * distanceToPrimitive(hitPrimitiveIndex, hitPosition);
+        }
+    }
 
-    uint materialIndex = hitPrimitiveIndex == -1 ? g_Scene.backgroundMaterialIndex : g_Primitives[hitPrimitiveIndex].materialIndex;
+    if (!hitFromFront)
+        normal = -normal;
     Material material = g_Materials[materialIndex];
-    
+
     bool rayAbsorbed = false;
+    bool rayRefracted = false;
     float3 materialAttenuation = 1.0;
     switch (material.type) {
     case MaterialType::Lambertian:
@@ -159,14 +172,16 @@ void main(uint3 threadId: SV_DispatchThreadID) {
         break;
     case MaterialType::Dielectric:
         float refractionIndex = hitFromFront ? (1.0 / material.refractionIndex) : material.refractionIndex;
-        float3 adjustedNormal = hitFromFront ? normal : -normal;
-
-        float cosTheta = dot(-ray.direction, adjustedNormal);
+        
+        float cosTheta = dot(-ray.direction, normal);
         float sinTheta = sqrt(1.0 - cosTheta * cosTheta);
-        if (refractionIndex * sinTheta > 1.0 || reflectance(cosTheta, refractionIndex) > rng.uniform(0.0, 1.0))
-            ray.direction = reflect(ray.direction, adjustedNormal);
-        else
-            ray.direction = refract(ray.direction, adjustedNormal, refractionIndex);
+        if (refractionIndex * sinTheta > 1.0 || reflectance(cosTheta, refractionIndex) > rng.uniform(0.0, 1.0)) {
+            ray.direction = reflect(ray.direction, normal);
+        }
+        else {
+            ray.direction = refract(ray.direction, normal, refractionIndex);
+            rayRefracted = true;
+        }
         break;
     case MaterialType::SimpleSky:
         rayAbsorbed = true;
@@ -186,8 +201,10 @@ void main(uint3 threadId: SV_DispatchThreadID) {
         g_Output[ray.pixelCoordinates] = float4(gammaCorrectedColor, 1.0);
         return;
     } else {
-        float distanceToSurfaceAtHitPoint = 2 * max(minEpsilon, distanceToPrimitive(hitPrimitiveIndex, hitPosition));
-        ray.origin = hitPosition + ray.direction * distanceToSurfaceAtHitPoint;
+        float offset = 2.0 * minEpsilon;
+        if (rayRefracted)
+            offset = -offset;
+        ray.origin = hitPosition + normal * offset;
         ray.direction = normalize(ray.direction);
         ray.randomSeed = rng.next();
     }
