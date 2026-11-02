@@ -1,5 +1,7 @@
 #include "interop.slang"
 
+namespace gpu {
+
 struct Ray {
     float3 origin;
     float3 direction;
@@ -10,5 +12,6 @@ struct Ray {
     float3 attenuation;
 
     uint randomSeed;
-
 };
+
+}

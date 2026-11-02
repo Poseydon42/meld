@@ -1,5 +1,7 @@
 #include "interop.slang"
 
+namespace gpu {
+
 enum MaterialType : uint {
     Lambertian = 0,
     Metal = 1,
@@ -14,3 +16,5 @@ struct Material {
     float refractionIndex;
     MaterialType type;
 };
+
+}

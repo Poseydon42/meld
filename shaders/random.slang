@@ -1,4 +1,6 @@
-module random;
+#pragma once
+
+namespace gpu {
 
 public struct RandomNumberGenerator {
     private uint m_state;
@@ -49,4 +51,6 @@ public struct RandomNumberGenerator {
             return -inUnitSphere;
         }
     }
+}
+
 }

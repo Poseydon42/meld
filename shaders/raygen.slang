@@ -1,7 +1,8 @@
-import random;
-
 #include "interop/scene.slang"
 #include "interop/ray.slang"
+#include "random.slang"
+
+namespace gpu {
 
 [vk::binding(0, 0)]
 ConstantBuffer<Scene, ScalarDataLayout> g_Scene;
@@ -52,4 +53,6 @@ void main(uint3 threadId: SV_DispatchThreadID) {
             g_RayCountInWave[waveIdx] = 0;
         }
     }
+}
+
 }

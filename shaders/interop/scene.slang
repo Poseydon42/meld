@@ -2,6 +2,8 @@
 
 #include "metrics.slang"
 
+namespace gpu {
+
 struct Camera {
     float3 position;
     float3 direction;
@@ -19,3 +21,5 @@ struct Scene {
     uint numPrimitives;
     Metrics* metrics;
 };
+
+}

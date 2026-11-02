@@ -18,12 +18,12 @@ constexpr auto g_renderTargeImageFormat = vk::Format::eR32G32B32A32Sfloat;
 constexpr auto g_outputImageFormat = vk::Format::eR8G8B8A8Unorm;
 constexpr auto g_OutputImageExtent = vk::Extent3D(1920, 1080, 1);
 constexpr auto g_MaxPrimitivesCount = 1024;
-constexpr auto g_PrimitivesBufferSize = g_MaxPrimitivesCount * sizeof(Primitive);
+constexpr auto g_PrimitivesBufferSize = g_MaxPrimitivesCount * sizeof(gpu::Primitive);
 constexpr auto g_MaxMaterialsCount = 1024;
-constexpr auto g_MaterialsBufferSize = g_MaxMaterialsCount * sizeof(Material);
+constexpr auto g_MaterialsBufferSize = g_MaxMaterialsCount * sizeof(gpu::Material);
 constexpr auto g_RayCount = g_OutputImageExtent.width * g_OutputImageExtent.height;
-constexpr auto g_SamplesPerPixel = 2048;
-constexpr auto g_maxRayDepth = 32;
+constexpr auto g_SamplesPerPixel = 256;
+constexpr auto g_maxRayDepth = 8;
 
 std::chrono::high_resolution_clock::time_point g_lastTime;
 
@@ -40,7 +40,7 @@ static void setupScene(
     vma::Allocator& allocator, vma::Allocation& sceneBuffer,
     vma::Allocation& primitivesBuffer, vma::Allocation& materialsBuffer,
     vk::DeviceAddress metricsBufferAddress) {
-    auto* scene = static_cast<Scene*>(allocator.mapMemory(sceneBuffer));
+    auto* scene = static_cast<gpu::Scene*>(allocator.mapMemory(sceneBuffer));
     scene->camera = {
         .position = glm::vec3(18.0f, 9.0f, 18.0f),
         .direction = -glm::vec3(18.0f, 9.0f, 18.0f),
@@ -53,12 +53,12 @@ static void setupScene(
     scene->maxRayDepth = g_maxRayDepth;
     scene->samplesPerPixel = g_SamplesPerPixel;
     scene->backgroundMaterialIndex = g_MaxMaterialsCount - 1;
-    scene->metrics = reinterpret_cast<Metrics*>(metricsBufferAddress);
+    scene->metrics = reinterpret_cast<gpu::Metrics*>(metricsBufferAddress);
     allocator.unmapMemory(sceneBuffer);
 
     std::mt19937 rng(69420);
     std::uniform_real_distribution<float> dist(0.0f, 1.0f);
-    auto* primitives = static_cast<Primitive*>(allocator.mapMemory(primitivesBuffer));
+    auto* primitives = static_cast<gpu::Primitive*>(allocator.mapMemory(primitivesBuffer));
     *primitives++ = {
         .center = glm::vec3(0.0f, -1000.5f, 0.0f),
         .radius = 1000.0f,
@@ -80,16 +80,16 @@ static void setupScene(
     }
     allocator.unmapMemory(primitivesBuffer);
 
-    auto* materials = static_cast<Material*>(allocator.mapMemory(materialsBuffer));
+    auto* materials = static_cast<gpu::Material*>(allocator.mapMemory(materialsBuffer));
     materials[g_MaxMaterialsCount - 1] = {
         .albedo = glm::vec3(0.0f),
         .emission = glm::vec3(0.5f, 0.7f, 1.0f),
-        .type = MaterialType::SimpleSky,
+        .type = gpu::MaterialType::SimpleSky,
     };
     *materials++ = {
         .albedo = glm::vec3(0.8f, 0.8f, 0.0f),
         .emission = glm::vec3(0.0f),
-        .type = MaterialType::Lambertian,
+        .type = gpu::MaterialType::Lambertian,
     };
     for (int x = -4; x <= 4; x++) {
         for (int y = -4; y <= 4; y++) {
@@ -100,21 +100,21 @@ static void setupScene(
                 *materials++ = {
                     .albedo = color,
                     .emission = glm::vec3(0.0f),
-                    .type = MaterialType::Lambertian,
+                    .type = gpu::MaterialType::Lambertian,
                 };
             } else if (type < 0.9f) {
                 *materials++ = {
                     .albedo = color,
                     .emission = glm::vec3(0.0f),
                     .fuzziness = dist(rng) * 0.3f,
-                    .type = MaterialType::Metal,
+                    .type = gpu::MaterialType::Metal,
                 };
             } else {
                 *materials++ = {
                     .albedo = glm::vec3(1.0f),
                     .emission = glm::vec3(0.0f),
                     .refractionIndex = 1.5f,
-                    .type = MaterialType::Dielectric,
+                    .type = gpu::MaterialType::Dielectric,
                 };
             }
         }
@@ -149,10 +149,10 @@ int main() {
         vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuToCpu));
 
     auto sceneBuffer = allocator.createBufferUnique(
-        vk::BufferCreateInfo({ }, sizeof(Scene), vk::BufferUsageFlagBits::eUniformBuffer),
+        vk::BufferCreateInfo({ }, sizeof(gpu::Scene), vk::BufferUsageFlagBits::eUniformBuffer),
         vma::AllocationCreateInfo({ }, vma::MemoryUsage::eCpuToGpu));
     auto rayQueueBuffer = allocator.createBufferUnique(
-        vk::BufferCreateInfo({ }, g_RayCount * sizeof(Ray), vk::BufferUsageFlagBits::eStorageBuffer),
+        vk::BufferCreateInfo({ }, g_RayCount * sizeof(gpu::Ray), vk::BufferUsageFlagBits::eStorageBuffer),
         vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuOnly));
     auto rayCountInWaveBuffer = allocator.createBufferUnique(
         vk::BufferCreateInfo({ }, g_maxRayDepth * sizeof(uint32_t), vk::BufferUsageFlagBits::eStorageBuffer),
@@ -164,7 +164,7 @@ int main() {
         vk::BufferCreateInfo({ }, g_MaterialsBufferSize, vk::BufferUsageFlagBits::eStorageBuffer),
         vma::AllocationCreateInfo({ }, vma::MemoryUsage::eCpuToGpu));
     auto metricsBuffer = allocator.createBufferUnique(
-        vk::BufferCreateInfo({ }, sizeof(Metrics), vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress),
+        vk::BufferCreateInfo({ }, sizeof(gpu::Metrics), vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress),
         vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuToCpu));
     auto metricsBufferAddress = device.getBufferAddress(vk::BufferDeviceAddressInfo(*metricsBuffer.first));
     setupScene(allocator, *sceneBuffer.second, *primitivesBuffer.second, *materialsBuffer.second, metricsBufferAddress);
@@ -266,7 +266,7 @@ int main() {
     vk::resultCheck(device.waitForFences(*waitFence, true, std::numeric_limits<uint64_t>::max()), "Wait for fence failed");
     auto gpuTime = printMetric("GPU time");
 
-    const auto* metrics = static_cast<const Metrics*>(allocator.mapMemory(*metricsBuffer.second));
+    const auto* metrics = static_cast<const gpu::Metrics*>(allocator.mapMemory(*metricsBuffer.second));
     std::println("Rays traced: {}", metrics->raysTraced);
     std::println("Rays/s: {:3.2f}M", static_cast<float>(metrics->raysTraced) / gpuTime / 1'000'000.0f);
     std::println("SDF evaluations: {}", metrics->sdfEvaluations);

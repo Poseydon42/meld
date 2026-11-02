@@ -1,9 +1,10 @@
-import random;
-
 #include "interop/material.slang"
 #include "interop/primitive.slang"
 #include "interop/ray.slang"
 #include "interop/scene.slang"
+#include "random.slang"
+
+namespace gpu {
 
 [vk::binding(0, 0)]
 [format("rgba32f")]
@@ -219,4 +220,6 @@ void main(uint3 threadId: SV_DispatchThreadID) {
     uint rayOutputIndex = rayOutputIndexBase + rayOutputOffsetInBatch;
 
     g_Rays[rayOutputIndex] = ray;
+}
+
 }
