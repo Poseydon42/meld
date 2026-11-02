@@ -23,3 +23,33 @@ set(SOURCES
 add_executable(raytracer ${SOURCES})
 target_link_libraries(raytracer PRIVATE Vulkan::Vulkan unofficial::VulkanMemoryAllocator-Hpp::VulkanMemoryAllocator-Hpp imgui::imgui glfw glm::glm unofficial::spirv-reflect::spirv-reflect)
 target_include_directories(raytracer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/third_party/include ${CMAKE_CURRENT_SOURCE_DIR}/shaders ${Stb_INCLUDE_DIR})
+
+find_program(SLANGC_EXECUTABLE slangc
+    HINTS "$ENV{VULKAN_SDK}/bin" "$ENV{SLANG_ROOT}/bin"
+    REQUIRED)
+
+set(SLANGC_ARGS -target spirv -profile spirv_1_5 -entry gpu::main -O3)
+
+function(add_shaders TARGET_NAME)
+    foreach(SHADER IN LISTS ARGN)
+        get_filename_component(SHADER_ABS  "${SHADER}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+        get_filename_component(SHADER_DIR  "${SHADER_ABS}" DIRECTORY)
+        get_filename_component(SHADER_NAME "${SHADER_ABS}" NAME_WLE)
+        set(SPV "${SHADER_DIR}/${SHADER_NAME}.spv")
+
+        add_custom_command(
+            OUTPUT  "${SPV}"
+            COMMAND "${SLANGC_EXECUTABLE}" "${SHADER_ABS}" ${SLANGC_ARGS} -o "${SPV}"
+            DEPENDS "${SHADER_ABS}"
+            COMMENT "slangc: ${SHADER_NAME}.slang -> ${SHADER_NAME}.spv"
+            VERBATIM
+        )
+
+        target_sources(${TARGET_NAME} PRIVATE "${SPV}")
+    endforeach()
+endfunction()
+
+add_shaders(raytracer
+    shaders/raycast.slang
+    shaders/raygen.slang
+)
