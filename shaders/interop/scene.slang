@@ -1,3 +1,5 @@
+#pragma once
+
 #include "interop.slang"
 
 #include "metrics.slang"
