@@ -17,6 +17,7 @@ find_package(unofficial-spirv-reflect CONFIG REQUIRED)
 set(SOURCES
     src/main.cpp
     src/vulkan/compute_job.cpp
+    src/vulkan/resizable_buffer.cpp
     src/vulkan/vulkan_context.cpp
 )
 
