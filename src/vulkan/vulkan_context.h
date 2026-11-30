@@ -1,6 +1,8 @@
 #pragma once
 
+#ifndef VULKAN_HPP_DISPATCH_LOADER_DYNAMIC
 #define VULKAN_HPP_DISPATCH_LOADER_DYNAMIC 1
+#endif
 
 #include <renderdoc_app.h>
 #include <vulkan-memory-allocator-hpp/vk_mem_alloc.hpp>
@@ -23,7 +25,7 @@ public:
     void submitCommandBuffer(vk::CommandBuffer commandBuffer, vk::Fence signalFence);
 
     vk::Device getDevice() const { return *m_device; }
-    vma::Allocator getAllocator() const { return *m_allocator; }
+    const vma::Allocator& getAllocator() const { return *m_allocator; }
 
 private:
     vk::UniqueInstance m_instance;
