@@ -10,6 +10,7 @@
 
 #include "interop/material.slang"
 #include "renderer/renderer.h"
+#include "ui/window.h"
 #include "vulkan/vulkan_context.h"
 
 constexpr auto g_rendererConfig = Renderer::Config {
@@ -114,7 +115,12 @@ static Scene setupScene() {
 int main() {
     g_lastTime = std::chrono::high_resolution_clock::now();
 
-    auto vulkanContext = VulkanContext(true);
+    auto instanceExtensions = Window::getRequiredInstanceExtensions();
+    auto deviceExtensions = Window::getRequiredDeviceExtensions();
+    VulkanContext vulkanContext(true, instanceExtensions, deviceExtensions);
+    Window window(g_rendererConfig.imageWidth, g_rendererConfig.imageHeight, "Raytracer");
+    window.initialize(vulkanContext);
+
     auto renderer = Renderer(g_rendererConfig, vulkanContext);
 
     auto scene = setupScene();
@@ -122,6 +128,7 @@ int main() {
     printMetric("Time until rendering started");
 
     while (!renderer.isRenderingComplete()) {
+        window.pollEvents();
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     auto gpuTime = printMetric("GPU time");
@@ -133,6 +140,7 @@ int main() {
     std::println("Rays/s: {:3.2f}M", static_cast<float>(metrics.raysTraced) / gpuTime / 1'000'000.0f);
     std::println("SDF evaluations: {}", metrics.sdfEvaluations);
     std::println("SDF evaluations/ray: {:4.2f}", static_cast<float>(metrics.sdfEvaluations) / metrics.raysTraced);
+    std::println("Time per sample: {:3.2f} ms", gpuTime * 1000.0f / g_rendererConfig.samplesPerPixel);
 
     auto device = vulkanContext.getDevice();
     auto allocator = vulkanContext.getAllocator();
@@ -145,7 +153,7 @@ int main() {
             vk::ImageUsageFlagBits::eTransferDst),
         vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuToCpu));
 
-    auto imageTransferCommandBuffer = vulkanContext.allocateCommandBuffer();
+    auto imageTransferCommandBuffer = vulkanContext.allocateCommandBuffer(VulkanContext::CommandBufferQueue::Graphics);
     imageTransferCommandBuffer.begin(vk::CommandBufferBeginInfo());
 
     auto renderedImageBarrier = vk::ImageMemoryBarrier2(
@@ -184,7 +192,10 @@ int main() {
     imageTransferCommandBuffer.end();
 
     auto transferFence = device.createFenceUnique(vk::FenceCreateInfo());
-    vulkanContext.submitCommandBuffer(imageTransferCommandBuffer, *transferFence);
+    vulkanContext.submitCommandBuffer(
+        imageTransferCommandBuffer,
+        *transferFence,
+        VulkanContext::CommandBufferQueue::Graphics);
     if (device.waitForFences(*transferFence, true, -1) != vk::Result::eSuccess) {
         std::println("Failed to wait for fence after image transfer");
         return -1;

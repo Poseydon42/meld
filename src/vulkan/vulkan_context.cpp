@@ -1,8 +1,13 @@
 #define VMA_IMPLEMENTATION
 #include "vulkan_context.h"
 
+#include <algorithm>
+#include <array>
 #include <cassert>
+#include <cstring>
+#include <optional>
 #include <print>
+#include <vector>
 
 VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
@@ -30,34 +35,90 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(
     return VK_FALSE;
 }
 
-static vk::PhysicalDevice selectSuitableDevice(const vk::Instance& instance) {
+struct QueueFamilySelection {
+    uint32_t compute;
+    std::optional<uint32_t> graphics;
+};
+
+struct DeviceSelection {
+    vk::PhysicalDevice physicalDevice;
+    QueueFamilySelection queueFamilies;
+};
+
+static std::optional<QueueFamilySelection> selectQueueFamilies(
+    vk::PhysicalDevice physicalDevice,
+    vk::SurfaceKHR surface) {
+    std::optional<uint32_t> computeQueueFamily;
+    std::optional<uint32_t> dedicatedComputeQueueFamily;
+    std::optional<uint32_t> graphicsQueueFamily;
+    auto queueFamilies = physicalDevice.getQueueFamilyProperties();
+    for (size_t idx = 0; idx < queueFamilies.size(); ++idx) {
+        const auto queueFamilyIndex = static_cast<uint32_t>(idx);
+        const auto& queueFamily = queueFamilies[idx];
+        if (queueFamily.queueCount == 0)
+            continue;
+
+        if (queueFamily.queueFlags & vk::QueueFlagBits::eCompute) {
+            if (!computeQueueFamily)
+                computeQueueFamily = queueFamilyIndex;
+            if (!(queueFamily.queueFlags & vk::QueueFlagBits::eGraphics) && !dedicatedComputeQueueFamily)
+                dedicatedComputeQueueFamily = queueFamilyIndex;
+        }
+
+        constexpr auto requiredGraphicsFlags = vk::QueueFlagBits::eGraphics | vk::QueueFlagBits::eTransfer;
+        if ((queueFamily.queueFlags & requiredGraphicsFlags) != requiredGraphicsFlags)
+            continue;
+        if (surface && !physicalDevice.getSurfaceSupportKHR(queueFamilyIndex, surface))
+            continue;
+        if (!graphicsQueueFamily)
+            graphicsQueueFamily = queueFamilyIndex;
+    }
+
+    if (!computeQueueFamily || (surface && !graphicsQueueFamily))
+        return std::nullopt;
+    return QueueFamilySelection {
+        .compute = dedicatedComputeQueueFamily.value_or(*computeQueueFamily),
+        .graphics = graphicsQueueFamily,
+    };
+}
+
+static std::optional<DeviceSelection> selectSuitableDevice(
+    vk::Instance instance,
+    vk::SurfaceKHR surface,
+    std::span<const std::string> requiredExtensions) {
+    std::optional<DeviceSelection> fallbackDevice;
     auto physicalDevices = instance.enumeratePhysicalDevices();
-    uint32_t selectedDeviceIndex = 0;
-    for (size_t idx = 0; idx < physicalDevices.size(); ++idx) {
-        auto deviceProperties = physicalDevices[idx].getProperties();
-        if (deviceProperties.deviceType == vk::PhysicalDeviceType::eDiscreteGpu) {
-            selectedDeviceIndex = static_cast<uint32_t>(idx);
-            break;
-        }
+    for (auto physicalDevice : physicalDevices) {
+        auto extensions = physicalDevice.enumerateDeviceExtensionProperties();
+        bool supportsRequiredExtensions = std::all_of(requiredExtensions.begin(), requiredExtensions.end(), [&extensions](const auto& requiredExtension) {
+            return std::any_of(extensions.begin(), extensions.end(), [&requiredExtension](const auto& extension) {
+                return std::strcmp(extension.extensionName, requiredExtension.c_str()) == 0;
+            });
+        });
+        if (!supportsRequiredExtensions)
+            continue;
+
+        auto queueFamilies = selectQueueFamilies(physicalDevice, surface);
+        if (!queueFamilies)
+            continue;
+
+        auto candidate = DeviceSelection { physicalDevice, *queueFamilies };
+        if (physicalDevice.getProperties().deviceType == vk::PhysicalDeviceType::eDiscreteGpu)
+            return candidate;
+        if (!fallbackDevice)
+            fallbackDevice = candidate;
     }
-    return physicalDevices[selectedDeviceIndex];
+    return fallbackDevice;
 }
 
-static uint32_t findComputeQueueFamilyIndex(const vk::PhysicalDevice& physicalDevice) {
-    auto queueFamilyProperties = physicalDevice.getQueueFamilyProperties();
-    for (size_t idx = 0; idx < queueFamilyProperties.size(); ++idx) {
-        if ((queueFamilyProperties[idx].queueFlags & vk::QueueFlagBits::eCompute) &&
-            (queueFamilyProperties[idx].queueFlags & vk::QueueFlagBits::eTransfer) &&
-            (queueFamilyProperties[idx].queueFlags & vk::QueueFlagBits::eGraphics)) {
-            return static_cast<uint32_t>(idx);
-        }
-    }
-    assert(false && "Unreachable, Vulkan guarantees at least one graphics/transfer/compute queue per device");
-    return 0;
-}
-
-VulkanContext::VulkanContext(bool connectToRenderDoc)
+VulkanContext::VulkanContext(
+    bool connectToRenderDoc,
+    std::span<const std::string> instanceExtensions,
+    std::span<const std::string> deviceExtensions)
     : m_connectToRenderDoc(connectToRenderDoc) {
+    m_instanceExtensions.assign(instanceExtensions.begin(), instanceExtensions.end());
+    m_deviceExtensions.assign(deviceExtensions.begin(), deviceExtensions.end());
+
     if (m_connectToRenderDoc)
         m_renderdocApi = InitRenderDocAPI();
     if (m_renderdocApi)
@@ -71,12 +132,18 @@ VulkanContext::VulkanContext(bool connectToRenderDoc)
         VK_MAKE_VERSION(0, 1, 0),
         g_vulkanVersion);
 
-    std::array<const char* const, 1> enabledInstanceLayers = {
+    std::array<const char*, 1> enabledInstanceLayers = {
         "VK_LAYER_KHRONOS_validation",
     };
-    std::array<const char* const, 1> enabledInstanceExtensions = {
-        VK_EXT_DEBUG_UTILS_EXTENSION_NAME,
-    };
+    std::vector<const char*> enabledInstanceExtensions;
+    enabledInstanceExtensions.reserve(m_instanceExtensions.size() + 1);
+    for (const auto& extension : m_instanceExtensions)
+        enabledInstanceExtensions.push_back(extension.c_str());
+    auto debugUtilsAlreadyEnabled = std::any_of(enabledInstanceExtensions.begin(), enabledInstanceExtensions.end(), [](const char* extension) {
+        return std::strcmp(extension, VK_EXT_DEBUG_UTILS_EXTENSION_NAME) == 0;
+    });
+    if (!debugUtilsAlreadyEnabled)
+        enabledInstanceExtensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
     m_instance = vk::createInstanceUnique(vk::InstanceCreateInfo({ }, &appInfo, enabledInstanceLayers, enabledInstanceExtensions));
     VULKAN_HPP_DEFAULT_DISPATCHER.init(*m_instance);
 
@@ -85,16 +152,37 @@ VulkanContext::VulkanContext(bool connectToRenderDoc)
         vk::DebugUtilsMessageTypeFlagBitsEXT::eGeneral | vk::DebugUtilsMessageTypeFlagBitsEXT::ePerformance | vk::DebugUtilsMessageTypeFlagBitsEXT::eValidation,
         debugCallback));
 
-    auto physicalDevice = selectSuitableDevice(*m_instance);
-    uint32_t computeQueueFamilyIndex = findComputeQueueFamilyIndex(physicalDevice);
+}
+
+void VulkanContext::initializeDevice(vk::SurfaceKHR surface) {
+    assert(!m_device);
+    auto selection = selectSuitableDevice(*m_instance, surface, m_deviceExtensions);
+    assert(selection.has_value());
+    m_physicalDevice = selection->physicalDevice;
+    auto& computeResources = queueResources(CommandBufferQueue::Compute);
+    auto& graphicsResources = queueResources(CommandBufferQueue::Graphics);
+    computeResources.familyIndex = selection->queueFamilies.compute;
+    graphicsResources.familyIndex = selection->queueFamilies.graphics;
+    auto physicalDevice = m_physicalDevice;
     auto queuePriority = 1.0f;
-    auto queueCreateInfo = vk::DeviceQueueCreateInfo({ }, computeQueueFamilyIndex, 1, &queuePriority);
+    std::vector<uint32_t> queueFamilyIndices = { *computeResources.familyIndex };
+    if (graphicsResources.familyIndex && *graphicsResources.familyIndex != *computeResources.familyIndex)
+        queueFamilyIndices.push_back(*graphicsResources.familyIndex);
+    std::vector<vk::DeviceQueueCreateInfo> queueCreateInfos;
+    queueCreateInfos.reserve(queueFamilyIndices.size());
+    for (auto queueFamilyIndex : queueFamilyIndices)
+        queueCreateInfos.push_back(vk::DeviceQueueCreateInfo({ }, queueFamilyIndex, 1, &queuePriority));
 
     auto features = vk::PhysicalDeviceFeatures()
                         .setShaderInt64(true);
+    std::vector<const char*> enabledDeviceExtensions;
+    enabledDeviceExtensions.reserve(m_deviceExtensions.size());
+    for (const auto& extension : m_deviceExtensions)
+        enabledDeviceExtensions.push_back(extension.c_str());
     vk::StructureChain<vk::DeviceCreateInfo, vk::PhysicalDeviceVulkan12Features, vk::PhysicalDeviceVulkan13Features> deviceCreateInfo(
         vk::DeviceCreateInfo()
-            .setQueueCreateInfos(queueCreateInfo)
+            .setQueueCreateInfos(queueCreateInfos)
+            .setPEnabledExtensionNames(enabledDeviceExtensions)
             .setPEnabledFeatures(&features),
         vk::PhysicalDeviceVulkan12Features()
             .setDescriptorIndexing(true)
@@ -105,9 +193,14 @@ VulkanContext::VulkanContext(bool connectToRenderDoc)
         vk::PhysicalDeviceVulkan13Features()
             .setSynchronization2(true));
     m_device = physicalDevice.createDeviceUnique(deviceCreateInfo.get<vk::DeviceCreateInfo>());
-    m_computeQueue = m_device->getQueue(computeQueueFamilyIndex, 0);
-
-    m_computeCommandPool = m_device->createCommandPoolUnique(vk::CommandPoolCreateInfo({ }, computeQueueFamilyIndex));
+    computeResources.queue = m_device->getQueue(*computeResources.familyIndex, 0);
+    computeResources.commandPool = m_device->createCommandPoolUnique(
+        vk::CommandPoolCreateInfo({ }, *computeResources.familyIndex));
+    if (graphicsResources.familyIndex) {
+        graphicsResources.queue = m_device->getQueue(*graphicsResources.familyIndex, 0);
+        graphicsResources.commandPool = m_device->createCommandPoolUnique(
+            vk::CommandPoolCreateInfo({ }, *graphicsResources.familyIndex));
+    }
 
     auto vmaFunctions = vma::functionsFromDispatcher(m_device.getDispatch());
     m_allocator = vma::createAllocatorUnique(
@@ -138,10 +231,16 @@ vk::UniqueDescriptorSet VulkanContext::allocateDescriptorSet(vk::DescriptorSetLa
     return std::move(m_device->allocateDescriptorSetsUnique(vk::DescriptorSetAllocateInfo(*m_descriptorPool, layout)).front());
 }
 
-vk::CommandBuffer VulkanContext::allocateCommandBuffer() {
-    return m_device->allocateCommandBuffers(vk::CommandBufferAllocateInfo(*m_computeCommandPool, vk::CommandBufferLevel::ePrimary, 1)).front();
+vk::CommandBuffer VulkanContext::allocateCommandBuffer(CommandBufferQueue queue) {
+    const auto& resources = queueResources(queue);
+    assert(resources.commandPool);
+    return m_device->allocateCommandBuffers(vk::CommandBufferAllocateInfo(
+        *resources.commandPool, vk::CommandBufferLevel::ePrimary, 1)).front();
 }
 
-void VulkanContext::submitCommandBuffer(vk::CommandBuffer commandBuffer, vk::Fence signalFence) {
-    m_computeQueue.submit(vk::SubmitInfo(0, nullptr, nullptr, 1, &commandBuffer), signalFence);
+void VulkanContext::submitCommandBuffer(
+    vk::CommandBuffer commandBuffer,
+    vk::Fence signalFence,
+    CommandBufferQueue queue) {
+    queueResources(queue).queue.submit(vk::SubmitInfo(0, nullptr, nullptr, 1, &commandBuffer), signalFence);
 }

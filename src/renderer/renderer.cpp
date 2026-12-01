@@ -28,12 +28,14 @@ Renderer::Renderer(const Config& config, VulkanContext& context)
     , m_primitivesBuffer(context, 0, vk::BufferUsageFlagBits::eStorageBuffer)
     , m_materialsBuffer(context, 0, vk::BufferUsageFlagBits::eStorageBuffer) {
 
+    std::array imageUserQueues = { m_context.getQueueFamilyIndex(VulkanContext::CommandBufferQueue::Compute), m_context.getQueueFamilyIndex(VulkanContext::CommandBufferQueue::Graphics) };
     m_renderTargetImage = context.getAllocator().createImageUnique(
         vk::ImageCreateInfo(
             { }, vk::ImageType::e2D, g_renderTargeImageFormat,
             vk::Extent3D(m_config.imageWidth, m_config.imageHeight, 1), 1, 1,
             vk::SampleCountFlagBits::e1, vk::ImageTiling::eOptimal,
-            vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eTransferDst),
+            vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eTransferDst,
+            vk::SharingMode::eConcurrent, imageUserQueues),
         vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuOnly));
     m_renderTargetImageView = context.getDevice().createImageViewUnique(
         vk::ImageViewCreateInfo(
@@ -68,7 +70,10 @@ void Renderer::beginRendering(const Scene& scene) {
     auto commandBuffer = recordCommandBuffer();
     m_renderingFinishedFence = std::move(device.createFenceUnique(vk::FenceCreateInfo { }));
 
-    m_context.submitCommandBuffer(commandBuffer, *m_renderingFinishedFence);
+    m_context.submitCommandBuffer(
+        commandBuffer,
+        *m_renderingFinishedFence,
+        VulkanContext::CommandBufferQueue::Compute);
 }
 
 bool Renderer::isRenderingComplete() const {
@@ -129,7 +134,7 @@ void Renderer::prepareSceneBuffers(const Scene& scene) {
 }
 
 vk::CommandBuffer Renderer::recordCommandBuffer() {
-    auto commandBuffer = m_context.allocateCommandBuffer();
+    auto commandBuffer = m_context.allocateCommandBuffer(VulkanContext::CommandBufferQueue::Compute);
     constexpr auto simpleColorImageSubresourceRange = vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1);
     constexpr auto fullMemoryBarrier = vk::MemoryBarrier2(
         vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderWrite,

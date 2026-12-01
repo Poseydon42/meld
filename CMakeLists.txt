@@ -18,6 +18,7 @@ set(SOURCES
     src/main.cpp
     src/renderer/renderer.cpp
     src/scene/object.cpp
+    src/ui/window.cpp
     src/vulkan/compute_job.cpp
     src/vulkan/resizable_buffer.cpp
     src/vulkan/vulkan_context.cpp
