@@ -54,8 +54,8 @@ Window::Window(uint32_t width, uint32_t height, std::string_view title) {
 }
 
 Window::~Window() {
-    // if (m_context)
-    //     m_context->getQueue(VulkanContext::CommandBufferQueue::Graphics).waitIdle();
+    if (m_context)
+        m_context->getQueue(VulkanContext::CommandBufferQueue::Graphics).waitIdle();
     destroySwapchain();
     m_surface.reset();
     
@@ -197,7 +197,7 @@ void Window::createSwapchain() {
                           .setImageColorSpace(surfaceFormat.colorSpace)
                           .setImageExtent(extent)
                           .setImageArrayLayers(1)
-                          .setImageUsage(vk::ImageUsageFlagBits::eColorAttachment)
+                          .setImageUsage(vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eTransferDst)
                           .setImageSharingMode(vk::SharingMode::eExclusive)
                           .setPreTransform(capabilities.currentTransform)
                           .setCompositeAlpha(vk::CompositeAlphaFlagBitsKHR::eOpaque)
@@ -234,7 +234,7 @@ bool Window::recreateSwapchain() {
     if (shouldClose() || framebufferWidth == 0 || framebufferHeight == 0)
         return false;
 
-    //m_context->getQueue(VulkanContext::CommandBufferQueue::Graphics).waitIdle();
+    m_context->getQueue(VulkanContext::CommandBufferQueue::Graphics).waitIdle();
     
     destroySwapchain();
     createSwapchain();

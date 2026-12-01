@@ -10,6 +10,7 @@
 
 #include "interop/material.slang"
 #include "renderer/renderer.h"
+#include "ui/ui_renderer.h"
 #include "ui/window.h"
 #include "vulkan/vulkan_context.h"
 
@@ -19,17 +20,6 @@ constexpr auto g_rendererConfig = Renderer::Config {
     .maxRayBounces = 8,
     .samplesPerPixel = 256,
 };
-
-std::chrono::high_resolution_clock::time_point g_lastTime;
-
-static float printMetric(std::string_view metric) {
-    auto end = std::chrono::high_resolution_clock::now();
-    auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - g_lastTime).count();
-    std::println("{}: {} s", metric, duration / 1000.0f);
-
-    g_lastTime = std::chrono::high_resolution_clock::now();
-    return duration / 1000.0f;
-}
 
 static Scene setupScene() {
     auto camera = gpu::Camera {
@@ -112,38 +102,30 @@ static Scene setupScene() {
     return scene;
 }
 
-int main() {
-    g_lastTime = std::chrono::high_resolution_clock::now();
-
-    auto instanceExtensions = Window::getRequiredInstanceExtensions();
-    auto deviceExtensions = Window::getRequiredDeviceExtensions();
-    VulkanContext vulkanContext(true, instanceExtensions, deviceExtensions);
-    Window window(g_rendererConfig.imageWidth, g_rendererConfig.imageHeight, "Raytracer");
-    window.initialize(vulkanContext);
-
-    auto renderer = Renderer(g_rendererConfig, vulkanContext);
-
+void renderScene(VulkanContext& context) {
+    auto renderer = Renderer(g_rendererConfig, context);
     auto scene = setupScene();
-    renderer.beginRendering(scene);
-    printMetric("Time until rendering started");
 
-    while (!renderer.isRenderingComplete()) {
-        window.pollEvents();
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    auto gpuTime = printMetric("GPU time");
+    auto gpuStartTime = std::chrono::high_resolution_clock::now();
+    renderer.beginRendering(scene);
+
+    auto gpuEndTime = std::chrono::high_resolution_clock::now();
+    std::chrono::duration<float> gpuTime = gpuEndTime - gpuStartTime;
+
+    while (!renderer.isRenderingComplete())
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
 
     auto renderingResult = renderer.getRenderedImage();
     const auto& metrics = renderingResult.metrics;
 
     std::println("Rays traced: {}", metrics.raysTraced);
-    std::println("Rays/s: {:3.2f}M", static_cast<float>(metrics.raysTraced) / gpuTime / 1'000'000.0f);
+    std::println("Rays/s: {:3.2f}M", static_cast<float>(metrics.raysTraced) / gpuTime.count() / 1'000'000.0f);
     std::println("SDF evaluations: {}", metrics.sdfEvaluations);
     std::println("SDF evaluations/ray: {:4.2f}", static_cast<float>(metrics.sdfEvaluations) / metrics.raysTraced);
-    std::println("Time per sample: {:3.2f} ms", gpuTime * 1000.0f / g_rendererConfig.samplesPerPixel);
+    std::println("Time per sample: {:3.2f} ms", gpuTime.count() * 1000.0f / g_rendererConfig.samplesPerPixel);
 
-    auto device = vulkanContext.getDevice();
-    auto allocator = vulkanContext.getAllocator();
+    auto device = context.getDevice();
+    auto allocator = context.getAllocator();
 
     auto stagingImage = allocator.createImageUnique(
         vk::ImageCreateInfo(
@@ -153,7 +135,7 @@ int main() {
             vk::ImageUsageFlagBits::eTransferDst),
         vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuToCpu));
 
-    auto imageTransferCommandBuffer = vulkanContext.allocateCommandBuffer(VulkanContext::CommandBufferQueue::Graphics);
+    auto imageTransferCommandBuffer = context.allocateCommandBuffer(VulkanContext::CommandBufferQueue::Graphics);
     imageTransferCommandBuffer.begin(vk::CommandBufferBeginInfo());
 
     auto renderedImageBarrier = vk::ImageMemoryBarrier2(
@@ -192,20 +174,34 @@ int main() {
     imageTransferCommandBuffer.end();
 
     auto transferFence = device.createFenceUnique(vk::FenceCreateInfo());
-    vulkanContext.submitCommandBuffer(
+    context.submitCommandBuffer(
         imageTransferCommandBuffer,
         *transferFence,
         VulkanContext::CommandBufferQueue::Graphics);
     if (device.waitForFences(*transferFence, true, -1) != vk::Result::eSuccess) {
         std::println("Failed to wait for fence after image transfer");
-        return -1;
     }
-    
+
     auto* imageData = static_cast<uint8_t*>(allocator.mapMemory(*stagingImage.second));
     stbi_write_png("output.png", renderingResult.width, renderingResult.height, 4, imageData, 4 * renderingResult.width);
     allocator.unmapMemory(*stagingImage.second);
+}
 
-    printMetric("Image transfer and write time");
+int main() {
+    auto instanceExtensions = Window::getRequiredInstanceExtensions();
+    auto deviceExtensions = Window::getRequiredDeviceExtensions();
+    VulkanContext vulkanContext(true, instanceExtensions, deviceExtensions);
+    Window window(g_rendererConfig.imageWidth, g_rendererConfig.imageHeight, "Raytracer");
+    window.initialize(vulkanContext);
+
+    std::thread renderingThread([&]() {
+        renderScene(vulkanContext);
+    });
+
+    UIRenderer uiRenderer(window, vulkanContext);
+    uiRenderer.run();
+
+    renderingThread.join();
 
     return 0;
 }
