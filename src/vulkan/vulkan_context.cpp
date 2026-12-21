@@ -229,19 +229,17 @@ VulkanContext::~VulkanContext() {
 }
 
 vk::UniqueDescriptorSet VulkanContext::allocateDescriptorSet(vk::DescriptorSetLayout layout) {
+    std::lock_guard guard(m_globalMutex);
+
     return std::move(m_device->allocateDescriptorSetsUnique(vk::DescriptorSetAllocateInfo(*m_descriptorPool, layout)).front());
 }
 
 vk::CommandBuffer VulkanContext::allocateCommandBuffer(CommandBufferQueue queue) {
+    std::lock_guard guard(m_globalMutex);
+
     const auto& resources = queueResources(queue);
     assert(resources.commandPool);
     return m_device->allocateCommandBuffers(vk::CommandBufferAllocateInfo(
-        *resources.commandPool, vk::CommandBufferLevel::ePrimary, 1)).front();
-}
-
-void VulkanContext::submitCommandBuffer(
-    vk::CommandBuffer commandBuffer,
-    vk::Fence signalFence,
-    CommandBufferQueue queue) {
-    queueResources(queue).queue.submit(vk::SubmitInfo(0, nullptr, nullptr, 1, &commandBuffer), signalFence);
+                                                *resources.commandPool, vk::CommandBufferLevel::ePrimary, 1))
+        .front();
 }

@@ -5,13 +5,14 @@
 #endif
 
 #include <array>
-#include <renderdoc_app.h>
+#include <mutex>
 #include <optional>
+#include <renderdoc_app.h>
 #include <span>
 #include <string>
+#include <vector>
 #include <vulkan-memory-allocator-hpp/vk_mem_alloc.hpp>
 #include <vulkan/vulkan.hpp>
-#include <vector>
 
 constexpr auto g_vulkanVersion = VK_API_VERSION_1_3;
 constexpr auto g_maxDescriptorSets = 1024;
@@ -26,20 +27,16 @@ public:
 
     VulkanContext(
         bool connectToRenderDoc = false,
-        std::span<const std::string> instanceExtensions = {},
-        std::span<const std::string> deviceExtensions = {});
+        std::span<const std::string> instanceExtensions = { },
+        std::span<const std::string> deviceExtensions = { });
 
     ~VulkanContext();
 
-    void initializeDevice(vk::SurfaceKHR surface = {});
+    void initializeDevice(vk::SurfaceKHR surface = { });
 
     vk::UniqueDescriptorSet allocateDescriptorSet(vk::DescriptorSetLayout layout);
 
     vk::CommandBuffer allocateCommandBuffer(CommandBufferQueue queue);
-    void submitCommandBuffer(
-        vk::CommandBuffer commandBuffer,
-        vk::Fence signalFence,
-        CommandBufferQueue queue);
 
     vk::Instance getInstance() const { return *m_instance; }
     vk::PhysicalDevice getPhysicalDevice() const { return m_physicalDevice; }
@@ -56,6 +53,8 @@ private:
         std::optional<uint32_t> familyIndex;
         vk::UniqueCommandPool commandPool;
     };
+
+    std::mutex m_globalMutex;
 
     vk::UniqueInstance m_instance;
     vk::UniqueDebugUtilsMessengerEXT m_debugMessenger;
