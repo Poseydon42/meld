@@ -9,14 +9,14 @@
 
 class ComputeJob {
 public:
-    using ResourceType = std::variant<vk::Buffer, vk::ImageView>;
+    using ResourceType = std::variant<vk::Buffer, vk::ImageView, std::vector<vk::ImageView>>;
 
     ComputeJob(VulkanContext& context, std::string_view shaderFile);
 
     void updateResources(std::unordered_map<std::string, ResourceType> resources);
 
     void dispatch(
-        vk::CommandBuffer commandBuffer,
+        vk::CommandBuffer commandBuffer, std::optional<std::span<uint8_t>> pushConstants,
         uint32_t threadCountX, uint32_t threadCountY, uint32_t threadCountZ,
         uint32_t baseX = 0, uint32_t baseY = 0, uint32_t baseZ = 0) const;
 
@@ -26,6 +26,7 @@ private:
     vk::UniqueDescriptorSetLayout m_descriptorSetLayout;
     vk::UniqueDescriptorSet m_descriptorSet;
     std::unordered_map<std::string, vk::DescriptorSetLayoutBinding> m_resourceBindings;
+    vk::PushConstantRange m_pushConstantRange;
 
     vk::UniquePipeline m_pipeline;
     vk::UniquePipelineLayout m_pipelineLayout;
