@@ -2,13 +2,14 @@
 #include "interop/primitive.slang"
 #include "interop/ray.slang"
 #include "interop/scene.slang"
+#include "interop/wave_data.slang"
 #include "random.slang"
 
 namespace gpu {
 
 [vk::binding(0, 0)]
 [format("rgba32f")]
-RWTexture2D g_Output;
+RWTexture2D g_Backbuffer[4]; // FIXME: for now, this needs to be kept in sync with the CPU code; eventually it will be detected automatically
 
 [vk::binding(1, 0)]
 ConstantBuffer<Scene, ScalarDataLayout> g_Scene;
@@ -24,6 +25,9 @@ RWStructuredBuffer<Ray, ScalarDataLayout> g_Rays;
 
 [vk::binding(5, 0)]
 RWStructuredBuffer<uint, ScalarDataLayout> g_RayCountInWave;
+
+[vk::push_constant]
+ConstantBuffer<WaveData, ScalarDataLayout> g_WaveData;
 
 const static float minEpsilon = 0.0001;
 
@@ -195,11 +199,9 @@ void main(uint3 threadId: SV_DispatchThreadID) {
 
     bool rayEnded = ray.depth == g_Scene.maxRayDepth || rayAbsorbed;
     if (rayEnded) {
-        float3 existingColor = g_Output[ray.pixelCoordinates].rgb;
-        float3 existingLinearColor = srgbToLinear(existingColor);
-        float3 newLinearColor = existingLinearColor + ray.accumulatedColor * (1.0 / float(g_Scene.samplesPerPixel));
-        float3 gammaCorrectedColor = linearToSrgb(newLinearColor);
-        g_Output[ray.pixelCoordinates] = float4(gammaCorrectedColor, 1.0);
+        float3 existingColor = g_Backbuffer[g_WaveData.readFromBackbuffer][ray.pixelCoordinates].rgb;
+        float3 newColor = (existingColor * (g_WaveData.sampleIndex - 1) + ray.accumulatedColor) / (float)g_WaveData.sampleIndex;
+        g_Backbuffer[g_WaveData.writeToBackbuffer][ray.pixelCoordinates] = float4(newColor, 1.0);
         return;
     } else {
         float offset = 2.0 * minEpsilon;

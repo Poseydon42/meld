@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <vulkan/vulkan.hpp>
 
 #include "scene/scene.h"
@@ -21,9 +22,9 @@ public:
 
     ~Renderer();
 
-    void beginRendering(const Scene& scene);
+    void prepareForRendering(const Scene& scene);
 
-    bool isRenderingComplete() const;
+    void topUpRenderQueue();
 
     struct RenderedImage {
         uint32_t width;
@@ -31,9 +32,11 @@ public:
         vk::Format format;
         vk::ImageLayout layout;
         vk::Image image;
-        gpu::Metrics metrics;
+        vk::Semaphore semaphore;
+        uint64_t waitSemaphoreValue;
+        uint64_t signalSemaphoreValue;
     };
-    RenderedImage getRenderedImage() const;
+    std::optional<RenderedImage> getMostUpToDateImage() const;
 
 private:
     Config m_config;
@@ -46,8 +49,14 @@ private:
     using ImageType = std::pair<vma::UniqueImage, vma::UniqueAllocation>;
     using BufferType = std::pair<vma::UniqueBuffer, vma::UniqueAllocation>;
 
-    ImageType m_renderTargetImage;
-    vk::UniqueImageView m_renderTargetImageView;
+    struct BackbufferSlot {
+        ImageType image;
+        vk::UniqueImageView imageView;
+        vk::CommandBuffer commandBuffer;
+    };
+    std::vector<BackbufferSlot> m_backbuffer;
+    vk::UniqueSemaphore m_orchestratingSemaphore;
+    uint64_t m_lastSubmittedSemaphoreValue = 0;
 
     BufferType m_sceneBuffer;
     BufferType m_metricsBuffer;
@@ -60,11 +69,12 @@ private:
     ResizableBuffer m_materialsBuffer;
 
     bool m_renderingStarted = false;
-    vk::UniqueFence m_renderingFinishedFence;
 
     void prepareSceneBuffers(const Scene& scene);
 
-    vk::CommandBuffer recordCommandBuffer();
+    vk::CommandBuffer recordCommandBuffer(uint32_t sampleIdx);
+
+    void clearImages();
 
     gpu::Metrics downloadMetrics() const;
 };
