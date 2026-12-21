@@ -3,9 +3,9 @@
 #include <chrono>
 #include <glm/glm.hpp>
 #include <memory>
-#include <print>
 #include <random>
 #include <stb_image_write.h>
+#include <stop_token>
 #include <thread>
 
 #include "interop/material.slang"
@@ -102,91 +102,6 @@ static Scene setupScene() {
     return scene;
 }
 
-void renderScene(VulkanContext& context) {
-    auto renderer = Renderer(g_rendererConfig, context);
-    auto scene = setupScene();
-
-    auto gpuStartTime = std::chrono::high_resolution_clock::now();
-    renderer.beginRendering(scene);
-
-    auto gpuEndTime = std::chrono::high_resolution_clock::now();
-    std::chrono::duration<float> gpuTime = gpuEndTime - gpuStartTime;
-
-    while (!renderer.isRenderingComplete())
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-
-    auto renderingResult = renderer.getRenderedImage();
-    const auto& metrics = renderingResult.metrics;
-
-    std::println("Rays traced: {}", metrics.raysTraced);
-    std::println("Rays/s: {:3.2f}M", static_cast<float>(metrics.raysTraced) / gpuTime.count() / 1'000'000.0f);
-    std::println("SDF evaluations: {}", metrics.sdfEvaluations);
-    std::println("SDF evaluations/ray: {:4.2f}", static_cast<float>(metrics.sdfEvaluations) / metrics.raysTraced);
-    std::println("Time per sample: {:3.2f} ms", gpuTime.count() * 1000.0f / g_rendererConfig.samplesPerPixel);
-
-    auto device = context.getDevice();
-    auto allocator = context.getAllocator();
-
-    auto stagingImage = allocator.createImageUnique(
-        vk::ImageCreateInfo(
-            { }, vk::ImageType::e2D, vk::Format::eR8G8B8A8Unorm,
-            vk::Extent3D(renderingResult.width, renderingResult.height, 1),
-            1, 1, vk::SampleCountFlagBits::e1, vk::ImageTiling::eLinear,
-            vk::ImageUsageFlagBits::eTransferDst),
-        vma::AllocationCreateInfo({ }, vma::MemoryUsage::eGpuToCpu));
-
-    auto imageTransferCommandBuffer = context.allocateCommandBuffer(VulkanContext::CommandBufferQueue::Graphics);
-    imageTransferCommandBuffer.begin(vk::CommandBufferBeginInfo());
-
-    auto renderedImageBarrier = vk::ImageMemoryBarrier2(
-        vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderWrite,
-        vk::PipelineStageFlagBits2::eTransfer, vk::AccessFlagBits2::eTransferRead,
-        renderingResult.layout, vk::ImageLayout::eTransferSrcOptimal,
-        { }, { }, renderingResult.image,
-        vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1));
-    auto stagingImageBarrier = vk::ImageMemoryBarrier2(
-        vk::PipelineStageFlagBits2::eTopOfPipe, { },
-        vk::PipelineStageFlagBits2::eTransfer, vk::AccessFlagBits2::eTransferWrite,
-        vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal,
-        { }, { }, *stagingImage.first,
-        vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1));
-    std::array<vk::ImageMemoryBarrier2, 2> barriers = { renderedImageBarrier, stagingImageBarrier };
-    imageTransferCommandBuffer.pipelineBarrier2(vk::DependencyInfo({ }, { }, { }, barriers));
-
-    auto blitRegion = vk::ImageBlit2(
-        vk::ImageSubresourceLayers(vk::ImageAspectFlagBits::eColor, 0, 0, 1),
-        { vk::Offset3D(0, 0, 0), vk::Offset3D(renderingResult.width, renderingResult.height, 1) },
-        vk::ImageSubresourceLayers(vk::ImageAspectFlagBits::eColor, 0, 0, 1),
-        { vk::Offset3D(0, 0, 0), vk::Offset3D(renderingResult.width, renderingResult.height, 1) });
-    imageTransferCommandBuffer.blitImage2(
-        vk::BlitImageInfo2(
-            renderingResult.image, vk::ImageLayout::eTransferSrcOptimal,
-            *stagingImage.first, vk::ImageLayout::eTransferDstOptimal,
-            blitRegion, vk::Filter::eNearest));
-
-    auto hostReadBarrier = vk::ImageMemoryBarrier2(
-        vk::PipelineStageFlagBits2::eTransfer, vk::AccessFlagBits2::eTransferWrite,
-        vk::PipelineStageFlagBits2::eHost, vk::AccessFlagBits2::eHostRead,
-        vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eGeneral,
-        { }, { }, *stagingImage.first,
-        vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1));
-    imageTransferCommandBuffer.pipelineBarrier2(vk::DependencyInfo({ }, { }, { }, hostReadBarrier));
-    imageTransferCommandBuffer.end();
-
-    auto transferFence = device.createFenceUnique(vk::FenceCreateInfo());
-    context.submitCommandBuffer(
-        imageTransferCommandBuffer,
-        *transferFence,
-        VulkanContext::CommandBufferQueue::Graphics);
-    if (device.waitForFences(*transferFence, true, -1) != vk::Result::eSuccess) {
-        std::println("Failed to wait for fence after image transfer");
-    }
-
-    auto* imageData = static_cast<uint8_t*>(allocator.mapMemory(*stagingImage.second));
-    stbi_write_png("output.png", renderingResult.width, renderingResult.height, 4, imageData, 4 * renderingResult.width);
-    allocator.unmapMemory(*stagingImage.second);
-}
-
 int main() {
     auto instanceExtensions = Window::getRequiredInstanceExtensions();
     auto deviceExtensions = Window::getRequiredDeviceExtensions();
@@ -194,14 +109,22 @@ int main() {
     Window window(g_rendererConfig.imageWidth, g_rendererConfig.imageHeight, "Raytracer");
     window.initialize(vulkanContext);
 
-    std::thread renderingThread([&]() {
-        renderScene(vulkanContext);
+    auto renderer = Renderer(g_rendererConfig, vulkanContext);
+    std::jthread renderingThread([&](std::stop_token stopToken) {
+        auto scene = setupScene();
+
+        renderer.prepareForRendering(scene);
+
+        while (!stopToken.stop_requested()) {
+            using namespace std::literals::chrono_literals;
+
+            renderer.topUpRenderQueue();
+            std::this_thread::sleep_for(10ms);
+        }
     });
 
-    UIRenderer uiRenderer(window, vulkanContext);
+    UIRenderer uiRenderer(window, vulkanContext, renderer);
     uiRenderer.run();
-
-    renderingThread.join();
 
     return 0;
 }

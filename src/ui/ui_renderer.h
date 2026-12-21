@@ -1,17 +1,21 @@
 #pragma once
 
+#include "renderer/renderer.h"
 #include "ui/window.h"
 #include "vulkan/vulkan_context.h"
 
 class UIRenderer {
 public:
-    UIRenderer(Window& window, VulkanContext& context);
+    UIRenderer(Window& window, VulkanContext& context, Renderer& renderer);
 
     void run();
 
 private:
     Window& m_window;
     VulkanContext& m_context;
+    Renderer& m_renderer;
 
-    void renderUI(vk::CommandBuffer commandBuffer, vk::Image swapchainImage, vk::ImageView swapchainImageView);
+    void renderUI(
+        vk::CommandBuffer commandBuffer, vk::Image swapchainImage,
+        vk::Extent2D swapchainImageExtent, vk::ImageView swapchainImageView);
 };
