@@ -196,7 +196,7 @@ void VulkanContext::initializeDevice(vk::SurfaceKHR surface) {
     m_device = physicalDevice.createDeviceUnique(deviceCreateInfo.get<vk::DeviceCreateInfo>());
     computeResources.queue = m_device->getQueue(*computeResources.familyIndex, 0);
     computeResources.commandPool = m_device->createCommandPoolUnique(
-        vk::CommandPoolCreateInfo({ }, *computeResources.familyIndex));
+        vk::CommandPoolCreateInfo(vk::CommandPoolCreateFlagBits::eResetCommandBuffer, *computeResources.familyIndex));
     if (graphicsResources.familyIndex) {
         graphicsResources.queue = m_device->getQueue(*graphicsResources.familyIndex, 0);
         graphicsResources.commandPool = m_device->createCommandPoolUnique(
