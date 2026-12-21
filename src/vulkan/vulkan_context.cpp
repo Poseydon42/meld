@@ -151,7 +151,6 @@ VulkanContext::VulkanContext(
         { }, vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning | vk::DebugUtilsMessageSeverityFlagBitsEXT::eError,
         vk::DebugUtilsMessageTypeFlagBitsEXT::eGeneral | vk::DebugUtilsMessageTypeFlagBitsEXT::ePerformance | vk::DebugUtilsMessageTypeFlagBitsEXT::eValidation,
         debugCallback));
-
 }
 
 void VulkanContext::initializeDevice(vk::SurfaceKHR surface) {
@@ -185,6 +184,8 @@ void VulkanContext::initializeDevice(vk::SurfaceKHR surface) {
             .setPEnabledExtensionNames(enabledDeviceExtensions)
             .setPEnabledFeatures(&features),
         vk::PhysicalDeviceVulkan12Features()
+            .setTimelineSemaphore(true)
+            .setRuntimeDescriptorArray(true)
             .setDescriptorIndexing(true)
             .setBufferDeviceAddress(true)
             .setScalarBlockLayout(true)
