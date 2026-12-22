@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 4.3)
 
-project(raytracer CXX)
+project(meld CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,9 +25,9 @@ set(SOURCES
     src/vulkan/vulkan_context.cpp
 )
 
-add_executable(raytracer ${SOURCES})
-target_link_libraries(raytracer PRIVATE Vulkan::Vulkan unofficial::VulkanMemoryAllocator-Hpp::VulkanMemoryAllocator-Hpp imgui::imgui glfw glm::glm unofficial::spirv-reflect::spirv-reflect)
-target_include_directories(raytracer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/third_party/include ${CMAKE_CURRENT_SOURCE_DIR}/shaders ${Stb_INCLUDE_DIR})
+add_executable(meld ${SOURCES})
+target_link_libraries(meld PRIVATE Vulkan::Vulkan unofficial::VulkanMemoryAllocator-Hpp::VulkanMemoryAllocator-Hpp imgui::imgui glfw glm::glm unofficial::spirv-reflect::spirv-reflect)
+target_include_directories(meld PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/third_party/include ${CMAKE_CURRENT_SOURCE_DIR}/shaders ${Stb_INCLUDE_DIR})
 
 find_program(SLANGC_EXECUTABLE slangc
     HINTS "$ENV{VULKAN_SDK}/bin" "$ENV{SLANG_ROOT}/bin"
@@ -54,7 +54,7 @@ function(add_shaders TARGET_NAME)
     endforeach()
 endfunction()
 
-add_shaders(raytracer
+add_shaders(meld
     shaders/raycast.slang
     shaders/raygen.slang
 )
