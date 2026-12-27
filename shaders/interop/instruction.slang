@@ -28,6 +28,12 @@ enum Opcode : uint8_t {
     // dst0 = sqrt(src0)
     Sqrt,
 
+    // dst0 = (src0 < src1) ? 0.0 : 1.0
+    Step,
+
+    // dst0 = (src0 == 0.0) ? src1 : src2
+    Select,
+
     // dst0 = min(src0, src1)
     Min,
 

@@ -17,6 +17,10 @@ public:
         : m_opcode(opcode)
         , m_operands({ lhs, rhs }) { }
 
+    Instruction(gpu::Opcode opcode, size_t op0, size_t op1, size_t op2)
+        : m_opcode(opcode)
+        , m_operands({ op0, op1, op2 }) { }
+
     Instruction(gpu::Opcode opcode, float value)
         : m_opcode(opcode) {
         m_floatImmediate = value;

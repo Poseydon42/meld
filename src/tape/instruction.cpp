@@ -16,8 +16,12 @@ size_t Instruction::operandCount() const {
     case gpu::Opcode::Add:
     case gpu::Opcode::Sub:
     case gpu::Opcode::Mul:
+    case gpu::Opcode::Step:
     case gpu::Opcode::Min:
         return 2;
+
+    case gpu::Opcode::Select:
+        return 3;
 
     default:
         assert(false && "Unknown opcode");
