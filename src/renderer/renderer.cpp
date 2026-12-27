@@ -6,6 +6,9 @@
 #include "interop/ray.slang"
 #include "interop/scene.slang"
 #include "interop/wave_data.slang"
+#include "tape/program.h"
+#include "tape/scene_compiler.h"
+#include "tape/tape_compiler.h"
 
 constexpr auto g_renderTargeImageFormat = vk::Format::eR32G32B32A32Sfloat;
 constexpr auto g_backbufferCount = 4;
@@ -36,8 +39,8 @@ Renderer::Renderer(const Config& config, VulkanContext& context)
     , m_maxRaysInWave(m_config.imageWidth * m_config.imageHeight)
     , m_rayQueueBuffer(createBuffer(context, m_maxRaysInWave * sizeof(gpu::Ray), vk::BufferUsageFlagBits::eStorageBuffer, vma::MemoryUsage::eGpuOnly))
     , m_rayCountInWaveBuffer(createBuffer(context, m_config.maxRayBounces * sizeof(uint32_t), vk::BufferUsageFlagBits::eStorageBuffer, vma::MemoryUsage::eGpuOnly))
-    , m_primitivesBuffer(context, 0, vk::BufferUsageFlagBits::eStorageBuffer)
-    , m_materialsBuffer(context, 0, vk::BufferUsageFlagBits::eStorageBuffer) {
+    , m_materialsBuffer(context, 0, vk::BufferUsageFlagBits::eStorageBuffer)
+    , m_tapeBuffer(context, 0, vk::BufferUsageFlagBits::eStorageBuffer) {
 
     std::array imageUserQueues = { m_context.getQueueFamilyIndex(VulkanContext::CommandBufferQueue::Compute), m_context.getQueueFamilyIndex(VulkanContext::CommandBufferQueue::Graphics) };
     for (uint32_t index = 0; index < g_backbufferCount; index++) {
@@ -81,11 +84,10 @@ void Renderer::prepareForRendering(const Scene& scene) {
     m_rayCastJob.updateResources({
         { "g_Backbuffer", backbufferImageViews },
         { "g_Scene", *m_sceneBuffer.first },
-        { "g_Primitives", m_primitivesBuffer.get() },
+        { "g_Tape", m_tapeBuffer.get() },
         { "g_Materials", m_materialsBuffer.get() },
         { "g_Rays", *m_rayQueueBuffer.first },
-        { "g_RayCountInWave", *m_rayCountInWaveBuffer.first },
-    });
+        { "g_RayCountInWave", *m_rayCountInWaveBuffer.first } });
 
     clearImages();
 }
@@ -116,10 +118,10 @@ void Renderer::topUpRenderQueue() {
 
 std::optional<Renderer::RenderedImage> Renderer::getMostUpToDateImage() const {
     auto currentSemaphoreValue = m_context.getDevice().getSemaphoreCounterValue(*m_orchestratingSemaphore);
-    
+
     // I.e. if we haven't rendered a single image yet
     if (currentSemaphoreValue == 0)
-        return {};
+        return { };
 
     // FIXME: this means we will actually return the second last rendered image, because the image that was just finished rendering could still
     //        be used for reading by the raycasting kernel, so to avoid running into issues around synchronization and different layout requirements,
@@ -138,7 +140,6 @@ std::optional<Renderer::RenderedImage> Renderer::getMostUpToDateImage() const {
 }
 
 void Renderer::prepareSceneBuffers(const Scene& scene) {
-    std::vector<gpu::Primitive> primitives;
     std::vector<gpu::Material> materials;
     std::unordered_map<const gpu::Material*, uint32_t> materialToIndex;
 
@@ -152,8 +153,6 @@ void Renderer::prepareSceneBuffers(const Scene& scene) {
         }
 
         auto materialIndex = materialToIndex[material];
-        auto gpuPrimitive = object.buildGPUPrimitive(materialIndex);
-        primitives.push_back(gpuPrimitive);
     }
 
     auto device = m_context.getDevice();
@@ -165,21 +164,24 @@ void Renderer::prepareSceneBuffers(const Scene& scene) {
         .backgroundMaterialIndex = 0,
         .samplesPerPixel = m_config.samplesPerPixel,
         .maxRayDepth = m_config.maxRayBounces,
-        .numPrimitives = static_cast<uint32_t>(primitives.size()),
         .metrics = reinterpret_cast<gpu::Metrics*>(device.getBufferAddress(vk::BufferDeviceAddressInfo(*m_metricsBuffer.first))),
     };
     allocator.unmapMemory(*m_sceneBuffer.second);
 
-    m_primitivesBuffer.uploadData(primitives.data(), primitives.size() * sizeof(gpu::Primitive));
     m_materialsBuffer.uploadData(materials.data(), materials.size() * sizeof(gpu::Material));
+
+    auto program = compileScene(scene);
+    auto tape = TapeCompiler::compile(std::move(program));
+
+    m_tapeBuffer.uploadData(tape.data(), tape.size() * sizeof(tape[0]));
 }
 
 vk::CommandBuffer Renderer::recordCommandBuffer(uint32_t sampleIdx) {
     constexpr auto simpleColorImageSubresourceRange = vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1);
-    
+
     auto backbufferReadSlot = (sampleIdx + m_backbuffer.size() - 1) % m_backbuffer.size(); // NOTE: add (size - 1) to avoid underflow
     auto backbufferWriteSlot = sampleIdx % m_backbuffer.size();
-    
+
     auto commandBuffer = m_backbuffer[backbufferWriteSlot].commandBuffer;
     commandBuffer.begin(vk::CommandBufferBeginInfo());
 
@@ -190,37 +192,33 @@ vk::CommandBuffer Renderer::recordCommandBuffer(uint32_t sampleIdx) {
         vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderRead,
         vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
         vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-        *m_backbuffer[backbufferReadSlot].image.first, simpleColorImageSubresourceRange
-    );
+        *m_backbuffer[backbufferReadSlot].image.first, simpleColorImageSubresourceRange);
     auto writeBarrier = vk::ImageMemoryBarrier2(
         vk::PipelineStageFlagBits2::eBottomOfPipe, vk::AccessFlagBits2::eMemoryRead,
         vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eMemoryWrite,
         vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral,
         vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-        *m_backbuffer[backbufferWriteSlot].image.first, simpleColorImageSubresourceRange
-    );
+        *m_backbuffer[backbufferWriteSlot].image.first, simpleColorImageSubresourceRange);
     std::array imageBarriers = { readBarrier, writeBarrier };
-    commandBuffer.pipelineBarrier2(vk::DependencyInfo({}, {}, {}, imageBarriers));
+    commandBuffer.pipelineBarrier2(vk::DependencyInfo({ }, { }, { }, imageBarriers));
 
     // Launch the ray generation and ray casting compute shaders:
     // For each sample:
     //  Launch the ray generation shader
     //  For each ray depth:
     //     Launch the ray casting shader
-    m_rayGenJob.dispatch(commandBuffer, {}, m_config.imageWidth, m_config.imageHeight, 1, 0, 0, sampleIdx);
+    m_rayGenJob.dispatch(commandBuffer, { }, m_config.imageWidth, m_config.imageHeight, 1, 0, 0, sampleIdx);
     for (uint32_t rayIdx = 0; rayIdx < m_config.maxRayBounces; rayIdx++) {
         auto rayQueueBufferBarrier = vk::BufferMemoryBarrier2(
             vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderWrite,
             vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderWrite,
-            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored, *m_rayQueueBuffer.first, 0, vk::WholeSize
-        );
+            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored, *m_rayQueueBuffer.first, 0, vk::WholeSize);
         auto rayCountInWaveBufferBarrier = vk::BufferMemoryBarrier2(
             vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderWrite,
             vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderWrite,
-            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored, *m_rayCountInWaveBuffer.first, 0, vk::WholeSize
-        );
+            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored, *m_rayCountInWaveBuffer.first, 0, vk::WholeSize);
         std::array bufferBarriers = { rayQueueBufferBarrier, rayCountInWaveBufferBarrier };
-        commandBuffer.pipelineBarrier2(vk::DependencyInfo({}, {}, bufferBarriers));
+        commandBuffer.pipelineBarrier2(vk::DependencyInfo({ }, { }, bufferBarriers));
 
         gpu::WaveData waveData = {
             .readFromBackbuffer = static_cast<uint32_t>(backbufferReadSlot),
@@ -240,7 +238,7 @@ void Renderer::clearImages() {
     auto commandBuffer = m_context.allocateCommandBuffer(VulkanContext::CommandBufferQueue::Compute);
 
     commandBuffer.begin(vk::CommandBufferBeginInfo());
-    
+
     std::vector<vk::ImageMemoryBarrier2> barriersBeforeClear, barriersAfterClear;
     for (const auto& backbufferImage : m_backbuffer) {
         barriersBeforeClear.push_back(vk::ImageMemoryBarrier2(
@@ -249,8 +247,7 @@ void Renderer::clearImages() {
             vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal,
             vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
             *backbufferImage.image.first,
-            vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-        ));
+            vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)));
 
         barriersAfterClear.push_back(vk::ImageMemoryBarrier2(
             vk::PipelineStageFlagBits2::eTransfer, vk::AccessFlagBits2::eTransferWrite,
@@ -258,24 +255,22 @@ void Renderer::clearImages() {
             vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eGeneral,
             vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
             *backbufferImage.image.first,
-            vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-        ));
+            vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)));
     }
-    commandBuffer.pipelineBarrier2(vk::DependencyInfo({}, {}, {}, barriersBeforeClear));
+    commandBuffer.pipelineBarrier2(vk::DependencyInfo({ }, { }, { }, barriersBeforeClear));
 
     for (const auto& backbufferImage : m_backbuffer) {
         commandBuffer.clearColorImage(
             *backbufferImage.image.first, vk::ImageLayout::eTransferDstOptimal,
             vk::ClearColorValue(0.0f, 0.0f, 0.0f, 0.0f),
-            vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-        );
+            vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1));
     }
 
-    commandBuffer.pipelineBarrier2(vk::DependencyInfo({}, {}, {}, barriersAfterClear));
+    commandBuffer.pipelineBarrier2(vk::DependencyInfo({ }, { }, { }, barriersAfterClear));
     commandBuffer.end();
-    
+
     auto commandBufferSubmitInfo = vk::CommandBufferSubmitInfo(commandBuffer);
-    m_context.getQueue(VulkanContext::CommandBufferQueue::Compute).submit2(vk::SubmitInfo2({}, {}, commandBufferSubmitInfo));
+    m_context.getQueue(VulkanContext::CommandBufferQueue::Compute).submit2(vk::SubmitInfo2({ }, { }, commandBufferSubmitInfo));
 }
 
 gpu::Metrics Renderer::downloadMetrics() const {

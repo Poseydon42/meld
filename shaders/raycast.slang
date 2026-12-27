@@ -1,8 +1,8 @@
 #include "interop/material.slang"
-#include "interop/primitive.slang"
 #include "interop/ray.slang"
 #include "interop/scene.slang"
 #include "interop/wave_data.slang"
+#include "interperter.slang"
 #include "random.slang"
 
 namespace gpu {
@@ -15,7 +15,7 @@ RWTexture2D g_Backbuffer[4]; // FIXME: for now, this needs to be kept in sync wi
 ConstantBuffer<Scene, ScalarDataLayout> g_Scene;
 
 [vk::binding(2, 0)]
-StructuredBuffer<Primitive, ScalarDataLayout> g_Primitives;
+StructuredBuffer<uint, ScalarDataLayout> g_Tape;
 
 [vk::binding(3, 0)]
 StructuredBuffer<Material, ScalarDataLayout> g_Materials;
@@ -31,35 +31,27 @@ ConstantBuffer<WaveData, ScalarDataLayout> g_WaveData;
 
 const static float minEpsilon = 0.0001;
 
-float distanceToPrimitive(uint primitiveIndex, float3 point) {
-    Primitive primitive = g_Primitives[primitiveIndex];
-    return length(point - primitive.center) - primitive.radius;
+float sceneSdf(float3 point, out uint minDistanceMaterialIndex) {
+    // FIXME: we should get this from the interpreted tape too once there is the infrastructure for that
+    minDistanceMaterialIndex = 1;
+
+    Interpreter interpreter = Interpreter(g_Tape, 0);
+    interpreter.evaluate(float4(point, 0.0));
+    return interpreter.getFloatRegister(0);
+
 }
 
-float3 normalAt(uint primitiveIndex, float3 point) {
+float3 normalAt(float3 point) {
     const float epsilon = 0.001;
+    uint dummy;
     float3 normal = float3(
-        distanceToPrimitive(primitiveIndex, point + float3(epsilon, 0.0, 0.0)) - distanceToPrimitive(primitiveIndex, point - float3(epsilon, 0.0, 0.0)),
-        distanceToPrimitive(primitiveIndex, point + float3(0.0, epsilon, 0.0)) - distanceToPrimitive(primitiveIndex, point - float3(0.0, epsilon, 0.0)),
-        distanceToPrimitive(primitiveIndex, point + float3(0.0, 0.0, epsilon)) - distanceToPrimitive(primitiveIndex, point - float3(0.0, 0.0, epsilon)));
+        sceneSdf(point + float3(epsilon, 0.0, 0.0), dummy) - sceneSdf(point - float3(epsilon, 0.0, 0.0), dummy),
+        sceneSdf(point + float3(0.0, epsilon, 0.0), dummy) - sceneSdf(point - float3(0.0, epsilon, 0.0), dummy),
+        sceneSdf(point + float3(0.0, 0.0, epsilon), dummy) - sceneSdf(point - float3(0.0, 0.0, epsilon), dummy));
     return normalize(normal);
 }
 
-float sceneSdf(float3 point, out uint minDistancePrimitiveIndex) {
-    float minDistance = 1.0 / 0.0;
-    for (uint idx = 0; idx < g_Scene.numPrimitives; idx++) {
-        float distance = distanceToPrimitive(idx, point);
-        distance = abs(distance);
-        if (distance < minDistance) {
-            minDistance = distance;
-            minDistancePrimitiveIndex = idx;
-        }
-    }
-    InterlockedAdd(g_Scene.metrics.sdfEvaluations, 1);
-    return minDistance;
-}
-
-void rayMarch(float3 rayOrigin, float3 rayDirection, out float3 hitPosition, out uint hitPrimitiveIndex) {
+void rayMarch(float3 rayOrigin, float3 rayDirection, out float3 hitPosition, out uint hitMaterialIndex) {
     float travelledDistance = 0.0;
     uint numSteps = 0;
 
@@ -67,8 +59,8 @@ void rayMarch(float3 rayOrigin, float3 rayDirection, out float3 hitPosition, out
     float previousMinDistance = 0.0;
     float previousStepLength = 0.0;
     while (travelledDistance < 10000.0 && numSteps < 1024) {
-        uint minDistancePrimitiveIndex;
-        float minDistance = sceneSdf(rayOrigin + travelledDistance * rayDirection, minDistancePrimitiveIndex);
+        uint minDistanceMaterialIndex;
+        float minDistance = sceneSdf(rayOrigin + travelledDistance * rayDirection, minDistanceMaterialIndex);
 
         bool relaxationFailed = relaxationFactor > 1.0 && previousMinDistance + minDistance < previousStepLength;
         if (relaxationFailed) {
@@ -83,7 +75,7 @@ void rayMarch(float3 rayOrigin, float3 rayDirection, out float3 hitPosition, out
 
         if (minDistance < minEpsilon) {
             hitPosition = rayOrigin + travelledDistance * rayDirection;
-            hitPrimitiveIndex = minDistancePrimitiveIndex;
+            hitMaterialIndex = minDistanceMaterialIndex;
             return;
         }
 
@@ -94,7 +86,7 @@ void rayMarch(float3 rayOrigin, float3 rayDirection, out float3 hitPosition, out
         numSteps++;
     }
     hitPosition = rayOrigin + travelledDistance * rayDirection;
-    hitPrimitiveIndex = -1;
+    hitMaterialIndex = g_Scene.backgroundMaterialIndex;
 }
 
 float3 linearToSrgb(float3 linear) {
@@ -139,26 +131,26 @@ void main(uint3 threadId: SV_DispatchThreadID) {
     RandomNumberGenerator rng = RandomNumberGenerator(ray.randomSeed);
 
     float3 hitPosition;
-    uint hitPrimitiveIndex;
-    rayMarch(ray.origin, ray.direction, hitPosition, hitPrimitiveIndex);
+    uint hitMaterialIndex;
+    rayMarch(ray.origin, ray.direction, hitPosition, hitMaterialIndex);
 
     float3 normal = 0.0;
     bool hitFromFront = true;
-    uint materialIndex = g_Scene.backgroundMaterialIndex;
-    if (hitPrimitiveIndex != -1) {
-        normal = normalAt(hitPrimitiveIndex, hitPosition);
+    if (hitMaterialIndex != g_Scene.backgroundMaterialIndex) {
+        normal = normalAt(hitPosition);
         hitFromFront = dot(ray.direction, normal) < 0.0;
-        materialIndex = g_Primitives[hitPrimitiveIndex].materialIndex;
         
         for (uint it = 0; it < 4; it++) {
-            normal = normalAt(hitPrimitiveIndex, hitPosition);
-            hitPosition -= normal * distanceToPrimitive(hitPrimitiveIndex, hitPosition);
+            normal = normalAt(hitPosition);
+            
+            uint dummy;
+            hitPosition -= normal * sceneSdf(hitPosition, dummy);
         }
     }
 
     if (!hitFromFront)
         normal = -normal;
-    Material material = g_Materials[materialIndex];
+    Material material = g_Materials[hitMaterialIndex];
 
     bool rayAbsorbed = false;
     bool rayRefracted = false;

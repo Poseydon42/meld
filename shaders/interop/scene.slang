@@ -20,7 +20,6 @@ struct Scene {
     uint backgroundMaterialIndex;
     uint samplesPerPixel;
     uint maxRayDepth;
-    uint numPrimitives;
     Metrics* metrics;
 };
 

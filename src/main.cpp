@@ -55,8 +55,8 @@ static Scene setupScene() {
 
     std::mt19937 rng(69420);
     std::uniform_real_distribution<float> dist(0.0f, 1.0f);
-    for (int x = -3; x <= 3; x++) {
-        for (int z = -3; z <= 3; z++) {
+    for (int x = -1; x <= 1; x++) {
+        for (int z = -1; z <= 1; z++) {
             float type = dist(rng);
             glm::vec3 color = glm::vec3(dist(rng), dist(rng), dist(rng));
             color *= color;

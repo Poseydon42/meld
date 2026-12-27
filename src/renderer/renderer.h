@@ -65,8 +65,8 @@ private:
     BufferType m_rayQueueBuffer;
     BufferType m_rayCountInWaveBuffer;
 
-    ResizableBuffer m_primitivesBuffer;
     ResizableBuffer m_materialsBuffer;
+    ResizableBuffer m_tapeBuffer;
 
     bool m_renderingStarted = false;
 
