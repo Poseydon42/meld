@@ -24,8 +24,9 @@ std::vector<size_t> TapeCompiler::schedule() const {
     std::unordered_map<size_t, std::unordered_set<size_t>> dependencies;
 
     std::vector<size_t> stack;
-    assert(m_program.terminator().has_value() && "Cannot schedule instructions of an incomplete program");
-    stack.push_back(m_program.terminator().value());
+    assert(m_program.distanceValue().has_value() && m_program.materialIndexValue().has_value() && "Cannot schedule instructions of an incomplete program");
+    stack.push_back(m_program.distanceValue().value());
+    stack.push_back(m_program.materialIndexValue().value());
     while (!stack.empty()) {
         auto instrId = stack.back();
         stack.pop_back();
@@ -154,14 +155,26 @@ std::vector<uint32_t> TapeCompiler::createTape(
             tape.push_back(instr.uintImmediate());
     }
 
-    // This is a janky way to copy the result of the computation to register 0, to ensure that the result
-    // is always placed there.
-    auto resultReg = allocatedRegisters.at(m_program.terminator().value());
-    auto copyToReg0 = ((static_cast<uint32_t>(gpu::Opcode::Min) & gpu::opcodeMask) << gpu::opcodeOffset)
-        | (resultReg << gpu::src0Offset)
-        | (resultReg << gpu::src1Offset)
+    // This is a janky way to copy the result of the computation to registers 0 and 1,
+    // so that the code that takes the result of the tape evaluation knows where to expect them
+    // Essentially perform select cond, value, value, which gives you value regardless of what cond is,
+    // so we just use register 0 for that
+    auto distanceReg = allocatedRegisters.at(m_program.distanceValue().value());
+    auto copyDistanceToReg0 = ((static_cast<uint32_t>(gpu::Opcode::Select) & gpu::opcodeMask) << gpu::opcodeOffset)
+        | (0 << gpu::src0Offset)
+        | (distanceReg << gpu::src1Offset)
+        | (distanceReg << gpu::src2Offset)
         | (0 << gpu::dst0Offset);
-    tape.push_back(copyToReg0);
+    tape.push_back(copyDistanceToReg0);
+
+    auto materialIndexReg = allocatedRegisters.at(m_program.materialIndexValue().value());
+    auto copyMaterialIndexToReg1 = ((static_cast<uint32_t>(gpu::Opcode::Select) & gpu::opcodeMask) << gpu::opcodeOffset)
+        | (0 << gpu::src0Offset)
+        | (materialIndexReg << gpu::src1Offset)
+        | (materialIndexReg << gpu::src2Offset)
+        | (1 << gpu::dst0Offset);
+    tape.push_back(copyMaterialIndexToReg1);
+
     tape.push_back(static_cast<uint32_t>(gpu::Opcode::End) << gpu::opcodeOffset);
 
     return tape;

@@ -32,13 +32,10 @@ ConstantBuffer<WaveData, ScalarDataLayout> g_WaveData;
 const static float minEpsilon = 0.0001;
 
 float sceneSdf(float3 point, out uint minDistanceMaterialIndex) {
-    // FIXME: we should get this from the interpreted tape too once there is the infrastructure for that
-    minDistanceMaterialIndex = 1;
-
     Interpreter interpreter = Interpreter(g_Tape, 0);
     interpreter.evaluate(float4(point, 0.0));
+    minDistanceMaterialIndex = interpreter.getUintRegister(1);
     return interpreter.getFloatRegister(0);
-
 }
 
 float3 normalAt(float3 point) {

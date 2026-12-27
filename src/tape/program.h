@@ -11,10 +11,14 @@ public:
 
     size_t addInstruction(Instruction instr);
 
-    std::optional<size_t> terminator() const { return m_terminator; }
-    void setTerminator(size_t terminator) { m_terminator = terminator; }
+    std::optional<size_t> distanceValue() const { return m_distanceValue; }
+    void setDistanceValue(size_t distanceValue) { m_distanceValue = distanceValue; }
+    std::optional<size_t> materialIndexValue() const { return m_materialIndexValue; }
+    void setMaterialIndexValue(size_t materialIndexValue) { m_materialIndexValue = materialIndexValue; }
 
 private:
     std::vector<Instruction> m_instructions;
-    std::optional<size_t> m_terminator;
+    
+    std::optional<size_t> m_distanceValue;
+    std::optional<size_t> m_materialIndexValue;
 };

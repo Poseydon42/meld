@@ -3,6 +3,7 @@
 #include <cassert>
 #include <glm/glm.hpp>
 #include <optional>
+#include <utility>
 
 size_t compileSquaredDistanceFromArgToConstant(Program& program, uint32_t argIndex, float value) {
     auto loadedArg = program.addInstruction(Instruction(gpu::Opcode::Arg, argIndex));
@@ -31,10 +32,11 @@ size_t compileSphere(const Primitive& sphere, Program& program) {
     return distance;
 }
 
-Program compileScene(const Scene& scene) {
+Program compileScene(const Scene& scene, const std::unordered_map<const gpu::Material*, uint32_t>& materialIndexMap) {
     Program program;
 
     std::optional<size_t> lastEvaluatedDistance = std::nullopt;
+    std::optional<size_t> lastEvaluatedMaterialIndex = std::nullopt;
     for (const auto& object : scene.getObjects()) {
         const auto& primitive = object.getRootPrimitive();
 
@@ -48,16 +50,28 @@ Program compileScene(const Scene& scene) {
             break;
         }
 
+        uint32_t materialIndex = materialIndexMap.at(object.getMaterial().get());
+        size_t materialIndexValue = program.addInstruction(Instruction(gpu::Opcode::Const, materialIndex));
+
+        assert((lastEvaluatedDistance.has_value() ^ lastEvaluatedMaterialIndex.has_value()) == 0);
         if (lastEvaluatedDistance.has_value()) {
-            auto minDistance = Instruction(gpu::Opcode::Min, lastEvaluatedDistance.value(), primitiveDistanceValue);
+            auto selectCondition = program.addInstruction(Instruction(gpu::Opcode::Step, lastEvaluatedDistance.value(), primitiveDistanceValue));
+            
+            auto minDistance = Instruction(gpu::Opcode::Select, selectCondition, lastEvaluatedDistance.value(), primitiveDistanceValue);
             lastEvaluatedDistance = program.addInstruction(std::move(minDistance));
+
+            auto materialIndex = Instruction(gpu::Opcode::Select, selectCondition, lastEvaluatedMaterialIndex.value(), materialIndexValue);
+            lastEvaluatedMaterialIndex = program.addInstruction(std::move(materialIndex));
         } else {
             lastEvaluatedDistance = primitiveDistanceValue;
+            lastEvaluatedMaterialIndex = materialIndexValue;
         }
     }
 
-    if (lastEvaluatedDistance.has_value())
-        program.setTerminator(lastEvaluatedDistance.value());
+    if (lastEvaluatedDistance.has_value()) {
+        program.setDistanceValue(lastEvaluatedDistance.value());
+        program.setMaterialIndexValue(lastEvaluatedMaterialIndex.value());
+    }
 
     return program;
 }

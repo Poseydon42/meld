@@ -170,7 +170,7 @@ void Renderer::prepareSceneBuffers(const Scene& scene) {
 
     m_materialsBuffer.uploadData(materials.data(), materials.size() * sizeof(gpu::Material));
 
-    auto program = compileScene(scene);
+    auto program = compileScene(scene, materialToIndex);
     auto tape = TapeCompiler::compile(std::move(program));
 
     m_tapeBuffer.uploadData(tape.data(), tape.size() * sizeof(tape[0]));
