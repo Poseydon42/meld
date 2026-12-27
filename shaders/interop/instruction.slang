@@ -26,6 +26,9 @@ enum Opcode : uint8_t {
     // dst0 = sqrt(src0)
     Sqrt,
 
+    // dst0 = min(src0, src1)
+    Min,
+
     // Marks the end of the tape
     End,
 };

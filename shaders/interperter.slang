@@ -47,6 +47,9 @@ public struct Interpreter {
             case Opcode::Sqrt:
                 m_reg[dst0] = sqrt(m_reg[src0]);
                 break;
+            case Opcode::Min:
+                m_reg[dst0] = min(m_reg[src0], m_reg[src1]);
+                break;
             case Opcode::End:
                 running = false;
                 break;
