@@ -18,6 +18,10 @@ set(SOURCES
     src/main.cpp
     src/renderer/renderer.cpp
     src/scene/object.cpp
+    src/tape/instruction.cpp
+    src/tape/program.cpp
+    src/tape/scene_compiler.cpp
+    src/tape/tape_compiler.cpp
     src/ui/ui_renderer.cpp
     src/ui/window.cpp
     src/vulkan/compute_job.cpp
