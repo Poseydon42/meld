@@ -4,8 +4,6 @@
 
 namespace gpu {
 
-#define GPU_INTERPRETER_REGISTER_COUNT 16
-
 public struct Interpreter {
     public __init(StructuredBuffer<uint, ScalarDataLayout> instructions, uint firstInstruction) {
         m_reg = { 0.0 };

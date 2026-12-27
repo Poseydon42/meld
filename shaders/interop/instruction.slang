@@ -2,6 +2,8 @@
 
 #include "interop.slang"
 
+#define GPU_INTERPRETER_REGISTER_COUNT 16
+
 namespace gpu {
 
 enum Opcode : uint8_t {
