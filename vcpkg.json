@@ -2,7 +2,15 @@
   "dependencies": [
     "glfw3",
     "glm",
-    "imgui",
+    {
+      "name": "imgui",
+      "version>=": "1.93.1",
+      "features": [
+        "docking-experimental",
+        "glfw-binding",
+        "vulkan-binding"
+      ]
+    },
     "spirv-reflect",
     "stb",
     "vulkan-headers",

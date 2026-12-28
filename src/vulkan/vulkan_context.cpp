@@ -192,6 +192,7 @@ void VulkanContext::initializeDevice(vk::SurfaceKHR surface) {
             .setShaderBufferInt64Atomics(true)
             .setShaderSharedInt64Atomics(true),
         vk::PhysicalDeviceVulkan13Features()
+            .setDynamicRendering(true)
             .setSynchronization2(true));
     m_device = physicalDevice.createDeviceUnique(deviceCreateInfo.get<vk::DeviceCreateInfo>());
     computeResources.queue = m_device->getQueue(*computeResources.familyIndex, 0);

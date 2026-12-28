@@ -15,8 +15,8 @@
 #include "vulkan/vulkan_context.h"
 
 constexpr auto g_rendererConfig = Renderer::Config {
-    .imageWidth = 1920,
-    .imageHeight = 1080,
+    .imageWidth = 1280,
+    .imageHeight = 720,
     .maxRayBounces = 8,
     .samplesPerPixel = 256,
 };

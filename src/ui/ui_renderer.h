@@ -8,6 +8,8 @@ class UIRenderer {
 public:
     UIRenderer(Window& window, VulkanContext& context, Renderer& renderer);
 
+    ~UIRenderer();
+
     void run();
 
 private:
