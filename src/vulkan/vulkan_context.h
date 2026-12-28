@@ -38,6 +38,8 @@ public:
 
     vk::CommandBuffer allocateCommandBuffer(CommandBufferQueue queue);
 
+    uint32_t vulkanVersion() const { return g_vulkanVersion; }
+
     vk::Instance getInstance() const { return *m_instance; }
     vk::PhysicalDevice getPhysicalDevice() const { return m_physicalDevice; }
 

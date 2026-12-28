@@ -39,11 +39,17 @@ public:
     std::optional<const SwapchainImage*> beginFrame();
     void endFrame();
 
+    const GLFWwindow* getGLFWWindow() const { return m_window; }
+    GLFWwindow* getGLFWWindow() { return m_window; }
+
+    vk::Format swapchainImageFormat() const { return m_format; }
+
 private:
     GLFWwindow* m_window = nullptr;
     VulkanContext* m_context = nullptr;
 
     vk::UniqueSurfaceKHR m_surface;
+    vk::Format m_format;
     vk::UniqueSwapchainKHR m_swapchain;
     std::vector<SwapchainImage> m_swapchainImages;
 

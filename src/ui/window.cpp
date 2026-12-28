@@ -187,13 +187,14 @@ void Window::createSwapchain() {
 
     auto formats = physicalDevice.getSurfaceFormatsKHR(surface);
     auto surfaceFormat = chooseSurfaceFormat(formats);
+    m_format = surfaceFormat.format;
     auto extent = chooseExtent(m_window, capabilities);
     auto imageCount = capabilities.minImageCount;
 
     auto createInfo = vk::SwapchainCreateInfoKHR()
                           .setSurface(surface)
                           .setMinImageCount(imageCount)
-                          .setImageFormat(surfaceFormat.format)
+                          .setImageFormat(m_format)
                           .setImageColorSpace(surfaceFormat.colorSpace)
                           .setImageExtent(extent)
                           .setImageArrayLayers(1)
@@ -204,6 +205,7 @@ void Window::createSwapchain() {
                           .setPresentMode(vk::PresentModeKHR::eFifo)
                           .setClipped(VK_TRUE);
     m_swapchain = m_context->getDevice().createSwapchainKHRUnique(createInfo);
+
     
     auto images = m_context->getDevice().getSwapchainImagesKHR(*m_swapchain);
     verify(!images.empty());
@@ -212,10 +214,10 @@ void Window::createSwapchain() {
         m_swapchainImages.push_back({
             .image = image,
             .imageView = m_context->getDevice().createImageViewUnique(vk::ImageViewCreateInfo(
-                { }, image, vk::ImageViewType::e2D, surfaceFormat.format, { },
+                { }, image, vk::ImageViewType::e2D, m_format, { },
                 vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1))),
             .renderFinishedSemaphore = m_context->getDevice().createSemaphoreUnique(vk::SemaphoreCreateInfo()),
-            .format = surfaceFormat.format,
+            .format = m_format,
             .extent = extent,
         });
     }
