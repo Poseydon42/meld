@@ -5,6 +5,7 @@
 #include <array>
 #include <cassert>
 #include <cstring>
+#include <iostream>
 #include <optional>
 #include <print>
 #include <vector>
@@ -30,8 +31,10 @@ static RENDERDOC_API_1_1_2* InitRenderDocAPI() {
 static VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(
     VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity, VkDebugUtilsMessageTypeFlagsEXT messageType,
     const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData, void* pUserData) {
-    if (messageSeverity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT)
+    if (messageSeverity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) {
         std::println("Validation layer: {}\n", pCallbackData->pMessage);
+        std::flush(std::cout);
+    }
     return VK_FALSE;
 }
 
