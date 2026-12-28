@@ -25,7 +25,7 @@ static void ensureGLFWInitialized() {
 static vk::SurfaceFormatKHR chooseSurfaceFormat(const std::vector<vk::SurfaceFormatKHR>& formats) {
     verify(!formats.empty());
     auto preferred = std::find_if(formats.begin(), formats.end(), [](const auto& format) {
-        return format.format == vk::Format::eB8G8R8A8Srgb &&
+        return format.format == vk::Format::eB8G8R8A8Unorm &&
             format.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear;
     });
     return preferred != formats.end() ? *preferred : formats.front();

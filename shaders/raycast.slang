@@ -199,9 +199,9 @@ void main(uint3 threadId: SV_DispatchThreadID) {
 
     bool rayEnded = ray.depth == g_Scene.maxRayDepth || rayAbsorbed;
     if (rayEnded) {
-        float3 existingColor = g_Backbuffer[g_WaveData.readFromBackbuffer][ray.pixelCoordinates].rgb;
+        float3 existingColor = srgbToLinear(g_Backbuffer[g_WaveData.readFromBackbuffer][ray.pixelCoordinates].rgb);
         float3 newColor = (existingColor * (g_WaveData.sampleIndex - 1) + ray.accumulatedColor) / (float)g_WaveData.sampleIndex;
-        g_Backbuffer[g_WaveData.writeToBackbuffer][ray.pixelCoordinates] = float4(newColor, 1.0);
+        g_Backbuffer[g_WaveData.writeToBackbuffer][ray.pixelCoordinates] = float4(linearToSrgb(newColor), 1.0);
         return;
     } else {
         float offset = 2.0 * minEpsilon;
