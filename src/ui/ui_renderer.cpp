@@ -33,7 +33,7 @@ UIRenderer::UIRenderer(Window& window, VulkanContext& context, Renderer& rendere
         .QueueFamily = context.getQueueFamilyIndex(VulkanContext::CommandBufferQueue::Graphics),
         .Queue = context.getQueue(VulkanContext::CommandBufferQueue::Graphics),
         .DescriptorPool = VK_NULL_HANDLE, // NOTE: setting DescriptorPoolSize > 0 will make ImGUI create its own descriptor set pool
-        .DescriptorPoolSize = IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE + IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE,
+        .DescriptorPoolSize = 2048,
 
         .MinImageCount = 3,
         .ImageCount = 3,
