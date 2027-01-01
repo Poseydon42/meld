@@ -216,12 +216,13 @@ void VulkanContext::initializeDevice(vk::SurfaceKHR surface) {
             .setPVulkanFunctions(&vmaFunctions)
             .setFlags(vma::AllocatorCreateFlagBits::eBufferDeviceAddress));
 
-    std::array<vk::DescriptorPoolSize, 5> descriptorPoolSizes = {
+    std::array<vk::DescriptorPoolSize, 6> descriptorPoolSizes = {
         vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage, g_maxDescriptorsPerType),
         vk::DescriptorPoolSize(vk::DescriptorType::eUniformBuffer, g_maxDescriptorsPerType),
         vk::DescriptorPoolSize(vk::DescriptorType::eStorageBuffer, g_maxDescriptorsPerType),
         vk::DescriptorPoolSize(vk::DescriptorType::eCombinedImageSampler, g_maxDescriptorsPerType),
         vk::DescriptorPoolSize(vk::DescriptorType::eSampler, g_maxDescriptorsPerType),
+        vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, g_maxDescriptorsPerType),
     };
     m_descriptorPool = m_device->createDescriptorPoolUnique(
         vk::DescriptorPoolCreateInfo(vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet, g_maxDescriptorSets, descriptorPoolSizes));

@@ -90,7 +90,9 @@ void ComputeJob::updateResources(std::unordered_map<std::string, ResourceType> r
         const auto& binding = m_resourceBindings[name];
         if (binding.descriptorType == vk::DescriptorType::eStorageBuffer || binding.descriptorType == vk::DescriptorType::eUniformBuffer)
             bufferCount += binding.descriptorCount;
-        else if (binding.descriptorType == vk::DescriptorType::eStorageImage)
+        else if (binding.descriptorType == vk::DescriptorType::eStorageImage
+            || binding.descriptorType == vk::DescriptorType::eSampledImage
+            || binding.descriptorType == vk::DescriptorType::eSampler)
             imageCount += binding.descriptorCount;
         else
             assert(false && "Unsupported descriptor type");
@@ -128,6 +130,11 @@ void ComputeJob::updateResources(std::unordered_map<std::string, ResourceType> r
                 imageInfos.push_back(imageInfo);
             }
             writeDescriptorSet.pImageInfo = &imageInfos[imageInfos.size() - imageViews.size()];
+        } else if (std::holds_alternative<vk::Sampler>(resource)) {
+            vk::Sampler sampler = std::get<vk::Sampler>(resource);
+            vk::DescriptorImageInfo samplerInfo(sampler, { }, { });
+            imageInfos.push_back(samplerInfo);
+            writeDescriptorSet.pImageInfo = &imageInfos.back();
         } else {
             std::println("Warning: resource '{}' has unsupported type. Skipping.", name);
             continue;

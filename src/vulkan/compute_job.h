@@ -9,7 +9,7 @@
 
 class ComputeJob {
 public:
-    using ResourceType = std::variant<vk::Buffer, vk::ImageView, std::vector<vk::ImageView>>;
+    using ResourceType = std::variant<vk::Buffer, vk::ImageView, std::vector<vk::ImageView>, vk::Sampler>;
 
     ComputeJob(VulkanContext& context, std::string_view shaderFile);
 
