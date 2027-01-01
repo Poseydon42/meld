@@ -81,4 +81,6 @@ private:
     const QueueResources& queueResources(CommandBufferQueue queue) const {
         return m_queueResources[static_cast<size_t>(queue)];
     }
+
+    void printContextInformation() const;
 };

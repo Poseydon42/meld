@@ -226,6 +226,8 @@ void VulkanContext::initializeDevice(vk::SurfaceKHR surface) {
     };
     m_descriptorPool = m_device->createDescriptorPoolUnique(
         vk::DescriptorPoolCreateInfo(vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet, g_maxDescriptorSets, descriptorPoolSizes));
+
+    printContextInformation();
 }
 
 VulkanContext::~VulkanContext() {
@@ -247,4 +249,14 @@ vk::CommandBuffer VulkanContext::allocateCommandBuffer(CommandBufferQueue queue)
     return m_device->allocateCommandBuffers(vk::CommandBufferAllocateInfo(
                                                 *resources.commandPool, vk::CommandBufferLevel::ePrimary, 1))
         .front();
+}
+
+void VulkanContext::printContextInformation() const {
+    auto properties = m_physicalDevice.getProperties2().properties;
+    std::println("Initialized Vulkan context with");
+    std::println("  GPU: {}", properties.deviceName.data());
+    std::println("  API version: {}.{}.{}", VK_VERSION_MAJOR(properties.apiVersion),
+        VK_VERSION_MINOR(properties.apiVersion), VK_VERSION_PATCH(properties.apiVersion));
+    std::println("  Graphics Queue Family: {}", queueResources(CommandBufferQueue::Graphics).familyIndex.value_or(-1));
+    std::println("  Compute Queue Family: {}", queueResources(CommandBufferQueue::Compute).familyIndex.value_or(-1));
 }
