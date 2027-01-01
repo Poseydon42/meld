@@ -11,9 +11,11 @@
 
 static std::unordered_map<std::string, vk::DescriptorSetLayoutBinding> extractBindings(const SpvReflectShaderModule& module) {
     uint32_t descriptorBindingCount = 0;
-    assert(spvReflectEnumerateDescriptorBindings(&module, &descriptorBindingCount, nullptr) == SPV_REFLECT_RESULT_SUCCESS);
+    auto result = spvReflectEnumerateDescriptorBindings(&module, &descriptorBindingCount, nullptr);
+    assert(result == SPV_REFLECT_RESULT_SUCCESS);
     std::vector<SpvReflectDescriptorBinding*> descriptorBindings(descriptorBindingCount);
-    assert(spvReflectEnumerateDescriptorBindings(&module, &descriptorBindingCount, descriptorBindings.data()) == SPV_REFLECT_RESULT_SUCCESS);
+    result = spvReflectEnumerateDescriptorBindings(&module, &descriptorBindingCount, descriptorBindings.data());
+    assert(result == SPV_REFLECT_RESULT_SUCCESS);
 
     std::unordered_map<std::string, vk::DescriptorSetLayoutBinding> bindings;
     for (const auto* binding : descriptorBindings) {
@@ -29,9 +31,11 @@ static std::unordered_map<std::string, vk::DescriptorSetLayoutBinding> extractBi
 
 static vk::PushConstantRange extractPushConstantRange(const SpvReflectShaderModule& module) {
     uint32_t pushConstantBlockCount = 0;
-    assert(spvReflectEnumeratePushConstantBlocks(&module, &pushConstantBlockCount, nullptr) == SPV_REFLECT_RESULT_SUCCESS);
+    auto result = spvReflectEnumeratePushConstantBlocks(&module, &pushConstantBlockCount, nullptr);
+    assert(result == SPV_REFLECT_RESULT_SUCCESS);
     std::vector<SpvReflectBlockVariable*> pushConstantBlocks(pushConstantBlockCount);
-    assert(spvReflectEnumeratePushConstantBlocks(&module, &pushConstantBlockCount, pushConstantBlocks.data()) == SPV_REFLECT_RESULT_SUCCESS);
+    result = spvReflectEnumeratePushConstantBlocks(&module, &pushConstantBlockCount, pushConstantBlocks.data());
+    assert(result == SPV_REFLECT_RESULT_SUCCESS);
 
     assert(pushConstantBlockCount <= 1 && "More than one push constant block is not supported");
     if (pushConstantBlockCount == 0)
@@ -53,7 +57,8 @@ ComputeJob::ComputeJob(VulkanContext& context, std::string_view shaderFile)
 
     auto shaderCode = fs::readFile(shaderFile);
     SpvReflectShaderModule spvShaderModule;
-    assert(spvReflectCreateShaderModule(shaderCode.size(), shaderCode.data(), &spvShaderModule) == SPV_REFLECT_RESULT_SUCCESS);
+    auto result = spvReflectCreateShaderModule(shaderCode.size(), shaderCode.data(), &spvShaderModule);
+    assert(result == SPV_REFLECT_RESULT_SUCCESS);
     extractGroupSize(spvShaderModule, m_groupSizeX, m_groupSizeY, m_groupSizeZ);
     m_resourceBindings = extractBindings(spvShaderModule);
     m_pushConstantRange = extractPushConstantRange(spvShaderModule);
@@ -73,6 +78,11 @@ ComputeJob::ComputeJob(VulkanContext& context, std::string_view shaderFile)
     m_pipeline = std::move(m_device.createComputePipelinesUnique(
                                        { }, vk::ComputePipelineCreateInfo(vk::PipelineCreateFlagBits::eDispatchBase, vk::PipelineShaderStageCreateInfo({ }, vk::ShaderStageFlagBits::eCompute, *shaderModule, "main"), *m_pipelineLayout))
             .value.front());
+
+    context.setObjectName(*m_descriptorSetLayout, std::format("DescriptorSetLayout(ComputeJob {})", shaderFile));
+    context.setObjectName(*m_descriptorSet, std::format("DescriptorSet(ComputeJob {})", shaderFile));
+    context.setObjectName(*m_pipeline, std::format("Pipeline(ComputeJob {})", shaderFile));
+    context.setObjectName(*m_pipelineLayout, std::format("PipelineLayout(ComputeJob {})", shaderFile));
 }
 
 void ComputeJob::updateResources(std::unordered_map<std::string, ResourceType> resources) {
