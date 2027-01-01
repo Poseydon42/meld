@@ -55,6 +55,7 @@ function(add_shaders TARGET_NAME)
 endfunction()
 
 add_shaders(meld
+    shaders/blit.slang
     shaders/raycast.slang
     shaders/raygen.slang
 )
