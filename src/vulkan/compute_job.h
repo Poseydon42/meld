@@ -15,6 +15,8 @@ public:
 
     void updateResources(std::unordered_map<std::string, ResourceType> resources);
 
+    void update(std::string_view name, ResourceType value);
+
     void dispatch(
         vk::CommandBuffer commandBuffer, std::optional<std::span<uint8_t>> pushConstants,
         uint32_t threadCountX, uint32_t threadCountY, uint32_t threadCountZ,

@@ -145,6 +145,10 @@ void ComputeJob::updateResources(std::unordered_map<std::string, ResourceType> r
     m_device.updateDescriptorSets(writeDescriptorSets, nullptr);
 }
 
+void ComputeJob::update(std::string_view name, ResourceType value) {
+    updateResources({ { std::string(name), value } });
+}
+
 void ComputeJob::dispatch(
     vk::CommandBuffer commandBuffer, std::optional<std::span<uint8_t>> pushConstants,
     uint32_t threadCountX, uint32_t threadCountY, uint32_t threadCountZ,
