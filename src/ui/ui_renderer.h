@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include "renderer/renderer.h"
 #include "ui/window.h"
 #include "vulkan/vulkan_context.h"
@@ -19,5 +21,6 @@ private:
 
     void renderUI(
         vk::CommandBuffer commandBuffer, vk::Image swapchainImage,
-        vk::Extent2D swapchainImageExtent, vk::ImageView swapchainImageView);
+        vk::Extent2D swapchainImageExtent, vk::ImageView swapchainImageView,
+        std::optional<vk::SemaphoreSubmitInfo>& signalSemaphoreInfo);
 };

@@ -5,8 +5,6 @@
 namespace gpu {
 
 struct WaveData {
-    uint readFromBackbuffer;
-    uint writeToBackbuffer;
     uint sampleIndex;
 };
 
