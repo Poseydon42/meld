@@ -5,6 +5,7 @@
 #endif
 
 #include <array>
+#include <bit>
 #include <mutex>
 #include <optional>
 #include <renderdoc_app.h>
@@ -37,6 +38,13 @@ public:
     vk::UniqueDescriptorSet allocateDescriptorSet(vk::DescriptorSetLayout layout);
 
     vk::CommandBuffer allocateCommandBuffer(CommandBufferQueue queue);
+
+    template <typename ObjectType>
+    void setObjectName(ObjectType object, std::string_view name) {
+        std::lock_guard guard(m_globalMutex);
+        m_device->setDebugUtilsObjectNameEXT(vk::DebugUtilsObjectNameInfoEXT(
+            ObjectType::objectType, std::bit_cast<uint64_t>(object), name.data()));
+    }
 
     uint32_t vulkanVersion() const { return g_vulkanVersion; }
 
